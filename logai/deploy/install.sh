@@ -66,8 +66,12 @@ for f in $APP_LOGS; do
   # private to the app (old logs may hold data written before an app stopped logging it).
   for g in "$f" "$f".1; do [[ -e "$g" ]] && chgrp adm "$g" && chmod g+r "$g"; done
 done
+# Paths and globs that logrotate rules cover (the text before each "{").
+ROTATED=$(sed -n 's/{.*//p' /etc/logrotate.conf /etc/logrotate.d/* 2>/dev/null | tr -s ' \t' '\n' | grep '^/' || true)
 for f in $APP_LOGS; do
-  grep -rqsF "$f" /etc/logrotate.d/ || echo "!! no logrotate rule mentions $f: it will grow forever"
+  covered=0
+  for p in $ROTATED; do [[ "$f" == $p ]] && { covered=1; break; }; done
+  (( covered )) || echo "!! no logrotate rule covers $f: it will grow forever"
 done
 for f in /var/log/nginx/access.log /var/log/nginx/error.log /var/log/auth.log /var/log/fail2ban.log $APP_LOGS; do
   [[ -e "$f" ]] || { echo "missing: $f"; continue; }
