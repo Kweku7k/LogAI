@@ -57,7 +57,18 @@ key for the AI summary. Tested on Ubuntu 24.04.
    logai/deploy/deploy.sh you@your-server --swap --push-env --config ~/logai-myserver.toml
    ```
 
-   This copies logAi to `/opt/logai`, creates an unprivileged `monitor` user, gives it
+   The server clones this repo into `/opt/logai` (or pulls, if it's already there); only your
+   config and `.env` travel from your laptop, streamed over ssh. Prefer doing it by hand on
+   the server? Put the config in `/etc/logai/config.toml` and the secrets in `/etc/logai/.env`, then:
+
+   ```sh
+   sudo git clone https://github.com/Kweku7k/LogAI.git /opt/logai
+   sudo bash /opt/logai/logai/deploy/install.sh --swap
+   ```
+
+   To upgrade later: `sudo git -C /opt/logai pull && sudo bash /opt/logai/logai/deploy/install.sh`.
+
+   The installer creates an unprivileged `monitor` user, gives it
    read access to the logs it needs, builds a venv, and enables `logai-sample.timer`,
    `logai-report.timer` and `logai-dashboard.service`. `--swap` adds a 2 GB swapfile if the
    server has none. Re-running it upgrades in place.
