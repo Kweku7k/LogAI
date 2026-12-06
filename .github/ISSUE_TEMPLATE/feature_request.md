@@ -1,6 +1,6 @@
 ---
 name: Feature request
-about: Suggest a new idea or improvement for LogAI
+about: Suggest a new idea or improvement for logAi
 title: "[FEATURE] Short description of the feature"
 labels: enhancement
 assignees: ''

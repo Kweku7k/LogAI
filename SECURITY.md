@@ -2,7 +2,7 @@
 
 ## 📢 Reporting a Vulnerability
 
-If you discover a security vulnerability in **LogAI**, please **do not open a public GitHub issue**.
+If you discover a security vulnerability in **logAi**, please **do not open a public GitHub issue**.
 
 Instead, email us at:
 
@@ -14,7 +14,7 @@ We will acknowledge receipt of your report within **48 hours** and aim to provid
 
 ## 🛡 Supported Versions
 
-We actively support and patch only the **latest major release** of LogAI.
+We actively support and patch only the **latest major release** of logAi.
 
 | Version | Supported          |
 | ------- | ------------------ |

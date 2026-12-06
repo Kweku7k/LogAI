@@ -1,4 +1,4 @@
-# Contributing to LogAI
+# Contributing to logAi
 
 🎉 First off, thanks for taking the time to contribute! This project thrives on community effort.
 

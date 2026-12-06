@@ -1,6 +1,6 @@
 ---
 name: Bug report
-about: Report a problem or unexpected behavior in LogAI
+about: Report a problem or unexpected behavior in logAi
 title: "[BUG] Short description of the issue"
 labels: bug
 assignees: ''
@@ -34,7 +34,7 @@ If applicable, add relevant log snippets or screenshots to help explain your pro
 ## 🖥 Environment
 - OS: [e.g. Ubuntu 22.04, Windows 11]
 - Python version: [e.g. 3.10]
-- LogAI version: [e.g. 0.1.0]
+- logAi version: [e.g. 0.1.0]
 - AI provider/model: [e.g. OpenAI GPT-4o-mini]
 - Vector DB: [e.g. ChromaDB, Weaviate]
 
