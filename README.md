@@ -102,11 +102,12 @@ spend as progress bars.
 `recent_logins`, `get_latest_report`, `get_metrics` and `get_spend`. What they return is
 redacted like the email, with IPs masked (`[mcp] mask_ips`).
 
-**Over SSH (nothing to open up).** Any client that can run a command:
+**Over SSH (nothing to open up).** Any client that can run a command, as a user with sudo
+(use a key without a passphrase prompt, or an ssh-agent):
 
 ```json
 {"mcpServers": {"logai": {"command": "ssh", "args": ["you@your-server",
-  "sudo -u monitor /opt/logai/venv/bin/python -m logai.mcp_server --stdio --config /etc/logai/config.toml --env /etc/logai/.env"]}}}
+  "cd /opt/logai && sudo -u monitor venv/bin/python -m logai.mcp_server --stdio --config /etc/logai/config.toml --env /etc/logai/.env"]}}}
 ```
 
 **Over HTTP.** Add a token to `/etc/logai/.env` and re-run the installer; it starts
