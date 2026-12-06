@@ -1,0 +1,97 @@
+# logAi configuration. Deployed copy: /etc/logai/config.toml
+# Anything left out of the deployed file falls back to the values here.
+# Secrets do NOT go here: they live in /etc/logai/.env (see .env.example).
+
+host_label = "my-server"
+# Which environment this box is. Usually set as MONITOR_ENV in the .env
+# instead (that wins); shown as e.g. [PROD] in every subject line.
+environment = ""
+# Timezone used for log lines that carry no offset (uwsgi, Celery, syslog).
+timezone = "UTC"
+
+db_path = "/var/lib/logai/monitor.db"
+reports_dir = "/var/lib/logai/reports"
+retention_days = 30   # samples kept in SQLite
+keep_reports = 14     # report folders kept on disk
+
+[services]
+# systemd units to watch (".service" is implied). An alert fires the moment one isn't active.
+names = ["nginx", "ssh"]
+# names = ["nginx", "ssh", "redis-server", "postgresql", "myapp", "celery-worker"]
+
+# App log files (uwsgi `logto` and Celery --logfile). format: "uwsgi" or "celery".
+# Add one table per app, e.g.:
+#
+# [apps.myapp]
+# path = "/var/log/myapp.log"
+# format = "uwsgi"
+#
+# [apps.celery-worker]
+# path = "/var/log/celery/worker.log"
+# format = "celery"
+[apps]
+
+[journal]
+# Units that log to journald instead of a file.
+units = []
+
+[logs]
+nginx_access = "/var/log/nginx/access.log"
+nginx_error = "/var/log/nginx/error.log"
+auth = "/var/log/auth.log"
+fail2ban = "/var/log/fail2ban.log"
+max_bytes_per_file = 200_000_000       # safety cap per log file per run
+
+[ssl]
+# Certificates to check for expiry, e.g. ["example.com", "api.example.com"].
+domains = []
+check_origin = true                    # also check the cert nginx serves on 127.0.0.1:443
+warn_days = 14
+critical_days = 3
+
+[thresholds]
+disk_warn_pct = 80
+disk_critical_pct = 90
+ram_peak_warn_pct = 90
+ram_available_critical_mb = 150        # immediate alert after 2 consecutive samples below this
+load_per_cpu_warn = 2.0
+nginx_5xx_per_sample = 25              # immediate alert when one 5-min window exceeds this
+nginx_5xx_daily_pct = 2.0              # daily warning when 5xx share of requests exceeds this
+app_errors_warn = 25                   # errors per app log per day
+app_5xx_warn = 25                      # 5xx responses per uwsgi app per day
+celery_task_failures_warn = 10         # failed Celery tasks per day
+journal_errors_warn = 10               # error lines per journald unit per day
+sample_coverage_warn_pct = 80          # warn if the sampler missed too many runs
+
+[alerts]
+enabled = true
+cooldown_minutes = 60                  # repeat an ongoing alert at most this often
+send_recovery = true
+
+[ai]
+enabled = true
+# Any OpenRouter model id. Cheap + capable is fine for this.
+model = "anthropic/claude-haiku-4.5"
+max_input_chars = 30000
+max_output_tokens = 1200
+timeout_seconds = 60
+# Ask OpenRouter to only route to providers that don't retain/train on prompts.
+deny_data_collection = true
+
+[redaction]
+mask_ips_for_ai = true                 # IPs go out as a.b.c.x to OpenRouter
+mask_ips_for_inbox = false             # keep full IPs in your own email
+# Extra regexes to mask before anything leaves the box, e.g. local phone formats:
+# extra_patterns = ['(?<![\w.])(?:\+?233|0)[235]\d{8}\b']   # Ghana mobile numbers
+extra_patterns = []
+
+[dashboard]
+# Local web dashboard (python -m logai.dashboard). Bound to localhost on purpose:
+# open it through an SSH tunnel, never expose it publicly.
+bind = "127.0.0.1"
+port = 8787
+# Monthly AI budget in USD, shown as a progress bar. 0 hides it.
+ai_budget_usd = 5
+# Resend's free plan: 3,000 emails a month, 100 a day.
+email_monthly_quota = 3000
+email_daily_quota = 100

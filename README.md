@@ -1,110 +1,171 @@
-# LogAI
+# logAi
 
-> AI-powered Python logging handler with RAG-based error analysis and Telegram alerts.
+**Server monitoring that reads your logs for you.** logAi watches one Linux server: it samples
+it every 5 minutes, emails you the moment something breaks, and every morning sends a report
+whose first paragraph an AI wrote from your metrics and logs. A local dashboard shows what's
+being watched, what's wrong, and exactly what the AI and email have cost.
 
-LogAI is an **open-source Python package** that turns your application logs into a real-time debugging companion.  
-When an error occurs, LogAI uses **Retrieval-Augmented Generation (RAG)** to pull relevant log context and feed it to an AI model, producing human-friendly explanations of what failed and why.  
-It then starts a conversation in **Telegram** so engineers can ask follow-up questions, dig deeper into past logs, and troubleshoot collaboratively — without digging through endless log files.
+No agent fleet, no SaaS, no database server: a Python package, two systemd timers and SQLite.
 
----
+![The logAi dashboard, with demo data](docs/dashboard.png)
 
-## 🚀 Features
-- 📝 **Log ingestion** – Plug-and-play logging handler for Python apps.
-- 🔍 **RAG-powered context** – Retrieves related logs to give the AI full incident context.
-- 🤖 **AI analysis** – Summarizes the issue, likely cause, and suggested fixes.
-- 💬 **Telegram integration** – Instant alerts and interactive Q&A.
-- ⚡ **Open-source & extensible** – Bring your own vector DB, AI model, or chat platform.
-
----
-
-## 🛡 License
-This project is licensed under the MIT License – see the LICENSE file for details.
-
----
-
-## 🌍 Community
-Join our engineer chat on Telegram: https://t.me/elonvibecoders
-
-## 📅 Roadmap (MVP – 4 Weeks)
-  - Week 1: Repo setup, log ingestion scaffolding, vector DB connection.
-  - Week 2: Log retrieval via RAG, error trigger rules.
-  - Week 3: AI integration & Telegram bot.
-  - Week 4: Polishing, examples, v0.1.0 release.
-
-# Contributing to LogAI
-
-🎉 First off, thanks for taking the time to contribute! This project thrives on community effort.
-
----
-
-## 📌 How You Can Contribute
-- 🐛 **Report bugs** – Found something broken? Let us know.
-- 💡 **Suggest features** – Got ideas for improvement? Open a discussion or issue.
-- 🛠 **Fix bugs & add features** – Pick an issue and start coding.
-- 📖 **Improve documentation** – Even small doc fixes are valuable.
-
----
-
-## 🧩 Getting Started
-
-1. **Fork the repository**
-   - Click the **Fork** button at the top right of the repo page.
-
-2. **Clone your fork**
-   ```bash
-   git clone https://github.com/kweku7k/logai.git
-   cd logai
-   ```
-3.	Set up the development environment
-  ``` bash
-  python -m venv env
-  source env/bin/activate   # On Windows: env\Scripts\activate
-  pip install -r requirements.txt
-  pip install -r requirements-dev.txt
-  ```
-
-4.	Create a feature branch
-  ```bash
-  git checkout -b feature/my-new-feature
-  ```
-
-5.	Commit changes
-  ```bash
-  git add .
-  git commit -m "feat: add my new feature"
-  ```
-
-6.	Push branch & open PR
-  ```bash
-  git push origin feature/my-new-feature
-  ```
-
-## ✅ Contribution Guidelines
-Follow PEP8 style guide.
-•	Run tests before pushing:
-``` bash
-pytest
+```
+[ALERT] [PROD] my-server: nginx.service is failed (failed)
+[RESOLVED] [PROD] my-server: nginx.service is failed (failed)
+[WARN] [PROD] my-server daily report 2026-12-06
 ```
 
+## What it does
 
-	•	Keep commits focused and meaningful.
-	•	For large changes, open an issue first to discuss.
+- **Every 5 minutes**: records CPU, load, RAM, swap, disk, systemd service state and the nginx
+  5xx count. Emails an `[ALERT]` the moment a critical condition starts (a service down or
+  restarted, disk ≥ 90%, RAM nearly gone, a 5xx spike), repeats at most hourly while it lasts,
+  and sends `[RESOLVED]` when it clears.
+- **Every morning**: reads the last 24 hours of samples and logs (uwsgi and Celery app logs,
+  journald units, nginx, SSH/sudo, fail2ban, TLS expiry), sets the status from fixed thresholds
+  (`[OK]` / `[WARN]` / `[CRIT]`), asks an AI model for a short summary of the **redacted**
+  report, and emails it with `report.md` and `report.json` attached.
+- **Dashboard**: a read-only page on `localhost` showing services, charts for the last 24
+  hours, active alerts and their history, the last report, certificates, and spend: AI cost
+  this month against your budget, tokens used, and emails sent against your Resend quota.
 
-⸻
+The AI never decides anything. Status and alerts come from thresholds you can read in the
+config; the model only writes the summary paragraph, and logAi works fine without it.
 
-## 🏷 Issue Labels
-	•	good first issue – Small, beginner-friendly tasks.
-	•	help wanted – Needs community input.
-	•	core – MVP-critical tasks.
-	•	discussion – Brainstorming & planning.
-⸻
+## Try the dashboard in 10 seconds
 
-##🛡 Code of Conduct
+```sh
+git clone https://github.com/Kweku7k/LogAI.git logai && cd logai
+python3 -m venv .venv && .venv/bin/pip install -r logai/requirements.txt
+.venv/bin/python -m logai.demo          # demo data, then open http://localhost:8787
+```
 
-Be respectful. This project follows the Contributor Covenant.
+## Install on a server
 
-⸻
+Requirements: a Linux server with systemd and Python 3.11+, a [Resend](https://resend.com)
+account with a verified sending domain, and optionally an [OpenRouter](https://openrouter.ai)
+key for the AI summary. Tested on Ubuntu 24.04.
 
-Happy hacking! 🚀
+1. **Secrets.** Copy `logai/.env.example` to `logai/.env` and fill it in: a sending-only
+   Resend key, `MAIL_FROM` on your verified domain, `MAIL_TO`, and optionally
+   `OPENROUTER_API_KEY`. `logai/.env` is gitignored.
+2. **Config.** Copy `logai/config.example.toml` somewhere outside the repo (say
+   `~/logai-myserver.toml`) and list your services, app logs, journald units and domains.
+3. **Deploy** from your laptop (asks for your sudo password on the server):
 
+   ```sh
+   logai/deploy/deploy.sh you@your-server --swap --push-env --config ~/logai-myserver.toml
+   ```
 
+   This copies logAi to `/opt/logai`, creates an unprivileged `monitor` user, gives it
+   read access to the logs it needs, builds a venv, and enables `logai-sample.timer`,
+   `logai-report.timer` and `logai-dashboard.service`. `--swap` adds a 2 GB swapfile if the
+   server has none. Re-running it upgrades in place.
+4. **Check it**: `sudo systemctl start logai-report.service` sends a report right away.
+
+## The dashboard
+
+It listens on `127.0.0.1:8787` only and has no login, so reach it through SSH:
+
+```sh
+ssh -L 8787:127.0.0.1:8787 you@your-server
+# then open http://localhost:8787
+```
+
+It refuses to start on any other address, rejects requests whose `Host` isn't localhost (so a
+web page can't reach it by DNS rebinding), only answers `GET`, opens the database read-only,
+and serves reports under a strict Content-Security-Policy. `/api/summary` returns the same data
+as JSON.
+
+Set `ai_budget_usd`, `email_monthly_quota` and `email_daily_quota` under `[dashboard]` to see
+spend as progress bars.
+
+## What it costs
+
+- **Email**: Resend's free plan covers 3,000 emails a month (100 a day). A quiet server
+  sends one report a day plus the occasional alert.
+- **AI**: one call a day. With the default `anthropic/claude-haiku-4.5` on OpenRouter, a full
+  report (capped at 30,000 characters in, 1,200 tokens out) costs about one to two US cents.
+  Every call's actual cost, as reported by OpenRouter, is recorded and shown on the dashboard.
+- **Server**: the units are capped (`MemoryMax`, `CPUQuota`, `Nice`, idle IO,
+  `OOMScoreAdjust=500`), so under memory pressure logAi is killed before your apps are.
+
+## Privacy and security
+
+- **Redaction before anything leaves the box.** DSNs, `password=` and other `key=value`
+  secrets, bearer tokens, JWTs, common API key formats (Stripe, OpenAI, Resend, Slack, GitHub,
+  AWS), emails and international phone numbers are masked in both the email and the AI input.
+  Add your own patterns (local phone formats, customer IDs) under `[redaction] extra_patterns`.
+  IPs are masked to `a.b.c.x` for the AI and kept in your own inbox (configurable).
+- **Prompt injection.** Log lines are written by whoever sends you requests. The report is
+  passed to the model strictly as data, the model can't change the status, and its output is
+  redacted and HTML-escaped again.
+- **No data retention.** OpenRouter is asked to route only to providers that don't retain or
+  train on prompts (`deny_data_collection`).
+- **Least privilege.** logAi runs as `monitor`, a system user without a shell. It reads logs
+  through group `adm` and `systemd-journal`, never through your app's group (which can usually
+  read your app's secrets). Only today's and yesterday's app logs are opened to it. Its own
+  secrets live in `/etc/logai/.env`, mode 600.
+
+## Configuration
+
+Everything that isn't a secret lives in `/etc/logai/config.toml`; anything you leave out
+falls back to [logai/config.example.toml](logai/config.example.toml), which documents every
+option:
+
+| Section | What |
+|---|---|
+| `[services] names` | systemd units to watch; any not `active` triggers an alert |
+| `[apps.<name>]` | app log files, `format = "uwsgi"` or `"celery"` |
+| `[journal] units` | units that log to journald instead of a file |
+| `[ssl] domains` | certificates to check (public and, optionally, the origin on 127.0.0.1) |
+| `[thresholds]` | when to warn and when to alert |
+| `[ai]` | model, limits, `enabled = false` to turn the summary off |
+| `[redaction]` | IP masking and extra patterns |
+| `[dashboard]` | port, budget and quotas |
+
+`HEALTHCHECK_URL` in the `.env` is an optional dead-man's switch (for example a
+[healthchecks.io](https://healthchecks.io) check with a one-day period) so you hear about it if
+the daily report stops arriving.
+
+## Useful commands
+
+```sh
+systemctl list-timers | grep logai
+journalctl -u logai-sample -n 20
+journalctl -u logai-dashboard -n 20
+ls /var/lib/logai/reports/
+```
+
+## Development
+
+```sh
+python3 -m venv .venv && .venv/bin/pip install -r logai/requirements.txt pytest
+.venv/bin/python -m pytest logai/tests
+# a full report from the test fixtures, nothing sent:
+.venv/bin/python -m logai.main --dry-run --no-ai --fixtures logai/tests/fixtures \
+  --config logai/tests/fixtures/config.toml --env /nonexistent --at 2026-11-23T07:00:00Z --out out
+open out/email.html
+```
+
+Contributions are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md). Collectors live in
+`logai/collectors/`; each returns plain data and must never crash the report (failures are
+reported as findings). Please only use synthetic logs in tests and examples, and report
+security issues privately as described in [SECURITY.md](SECURITY.md).
+
+## Roadmap
+
+- **Python logging handler**: send an app's own errors to logAi as they happen, not just what
+  lands in log files.
+- **Ask about an incident**: retrieve the log lines around an error (RAG over past logs) so the
+  AI explains what failed with the full context, and answer follow-up questions.
+- **More channels**: Telegram and Slack alongside email for alerts and the daily report.
+- **More collectors**: PostgreSQL, Docker, gunicorn.
+
+## Community
+
+Join the engineer chat on Telegram: https://t.me/elonvibecoders
+
+## License
+
+[MIT](LICENSE)

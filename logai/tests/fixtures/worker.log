@@ -1,0 +1,10 @@
+[2026-11-22 06:00:00,000: ERROR/ForkPoolWorker-1] Task q.tasks.old[1] raised unexpected: outside window
+[2026-11-22 08:00:01,100: INFO/MainProcess] celery@demo-host ready.
+[2026-11-22 09:30:00,200: INFO/ForkPoolWorker-2] Task q.tasks.business_hours.sync_business_open_status[aa] succeeded in 0.01s
+[2026-11-22 12:41:44,974: ERROR/ForkPoolWorker-2] Task q.tasks.business_hours.sync_business_open_status[bb140e60-a80c-453d-8f01-2052007850b6] raised unexpected: OperationalError('server closed the connection unexpectedly')
+Traceback (most recent call last):
+  File "/var/www/WebApp/env/lib/python3.12/site-packages/celery/app/trace.py", line 453, in trace_task
+    R = retval = fun(*args, **kwargs)
+psycopg.OperationalError: server closed the connection unexpectedly
+[2026-11-22 15:10:00,000: WARNING/ForkPoolWorker-1] Task q.tasks.reminders.send[cc] retry: Retry in 60s: ConnectionError()
+[2026-11-22 20:00:00,000: ERROR/MainProcess] Process 'ForkPoolWorker-3' pid:4411 exited with 'signal 9 (SIGKILL)'

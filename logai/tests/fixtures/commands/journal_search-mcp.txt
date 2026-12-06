@@ -1,0 +1,5 @@
+{"MESSAGE":"*** Python threads support is disabled. You can enable it with --enable-threads ***","PRIORITY":"4","__REALTIME_TIMESTAMP":"1763805600000000"}
+{"MESSAGE":"Traceback: KeyError 'user_id' in /api/legacy/profile","PRIORITY":"3","__REALTIME_TIMESTAMP":"1763809200000000"}
+{"MESSAGE":"Traceback: KeyError 'user_id' in /api/legacy/profile","PRIORITY":"3","__REALTIME_TIMESTAMP":"1763812800000000"}
+{"MESSAGE":"2026-11-22 12:00:00,100 ERROR    [votes_mcp] ShopApp API returned 502","PRIORITY":"6","__REALTIME_TIMESTAMP":"1763812800100000"}
+{"MESSAGE":"2026-11-22 12:00:01,000 INFO    [uvicorn.error] Started server process [1]","PRIORITY":"6","__REALTIME_TIMESTAMP":"1763812801000000"}

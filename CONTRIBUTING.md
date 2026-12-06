@@ -19,15 +19,14 @@
 
 2. **Clone your fork**
    ```bash
-   git clone https://github.com/kweku7k/logai.git
+   git clone https://github.com/<your-username>/LogAI.git logai
    cd logai
    ```
 3.	Set up the development environment
   ``` bash
   python -m venv env
   source env/bin/activate   # On Windows: env\Scripts\activate
-  pip install -r requirements.txt
-  pip install -r requirements-dev.txt
+  pip install -r logai/requirements.txt pytest
   ```
 
 4.	Create a feature branch
@@ -50,5 +49,5 @@
 Follow PEP8 style guide.
 •	Run tests before pushing:
 ``` bash
-pytest
+python -m pytest logai/tests
 ```

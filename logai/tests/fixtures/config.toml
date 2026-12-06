@@ -1,0 +1,17 @@
+# Config for the end-to-end fixture test (the real defaults live in config.example.toml).
+host_label = "demo-test"
+[services]
+names = ["webapp", "search-mcp", "nginx", "fail2ban", "ssh"]
+[apps.q]
+path = "/var/log/q.log"
+format = "uwsgi"
+[apps.celery-worker]
+path = "/var/log/celery/worker.log"
+format = "celery"
+[apps.tickets]
+path = "/var/log/tickets.log"
+format = "uwsgi"
+[journal]
+units = ["search-mcp"]
+[ssl]
+domains = ["app.example.com"]

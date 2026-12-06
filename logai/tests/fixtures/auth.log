@@ -1,0 +1,9 @@
+2026-11-22T07:10:01.123456+00:00 demo-host sshd[2201]: Failed password for root from 203.0.113.11 port 51234 ssh2
+2026-11-22T07:10:04.123456+00:00 demo-host sshd[2201]: Failed password for root from 203.0.113.11 port 51234 ssh2
+2026-11-22T07:11:00.000000+00:00 demo-host sshd[2210]: Invalid user admin from 203.0.113.4 port 40000
+2026-11-22T07:11:01.000000+00:00 demo-host sshd[2210]: Failed password for invalid user admin from 203.0.113.4 port 40000 ssh2
+2026-11-22T09:30:00.000000+00:00 demo-host sshd[3001]: Accepted publickey for deploy from 198.51.100.10 port 60001 ssh2: ED25519 SHA256:abcdef
+2026-11-22T09:31:10.000000+00:00 demo-host sudo:  deploy : TTY=pts/0 ; PWD=/var/www/WebApp ; USER=root ; COMMAND=/usr/bin/systemctl restart webapp.service
+2026-11-22T09:35:00.000000+00:00 demo-host sudo:  deploy : TTY=pts/0 ; PWD=/home/deploy ; USER=root ; COMMAND=/usr/bin/env PGPASSWORD=hunter2hunter2 psql -h db
+2026-11-22T22:00:00.000000+00:00 demo-host useradd[4100]: new user: name=backup, UID=1002, GID=1002, home=/home/backup, shell=/bin/bash
+2026-11-22T22:00:05.000000+00:00 demo-host usermod[4110]: add 'backup' to group 'sudo'

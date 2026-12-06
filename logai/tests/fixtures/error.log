@@ -1,0 +1,4 @@
+2026/11/22 10:02:41 [error] 1201#1201: *5512 upstream prematurely closed connection while reading response header from upstream, client: 203.0.113.22, server: app.example.com, request: "POST /v1/payments/verify HTTP/1.1", upstream: "http://unix:/var/www/WebApp/q.sock:/v1/payments/verify"
+2026/11/22 10:02:50 [error] 1201#1201: *5520 upstream prematurely closed connection while reading response header from upstream, client: 203.0.113.22, server: app.example.com
+2026/11/22 16:20:20 [error] 1201#1201: *6001 upstream timed out (110: Connection timed out) while reading response header from upstream, client: 198.51.100.10
+2026/11/22 17:00:00 [warn] 1201#1201: *6100 an upstream response is buffered to a temporary file

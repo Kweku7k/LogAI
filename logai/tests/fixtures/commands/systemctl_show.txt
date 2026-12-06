@@ -1,0 +1,34 @@
+Id=webapp.service
+ActiveState=active
+SubState=running
+NRestarts=3
+ActiveEnterTimestamp=Sun 2026-11-22 16:20:35 UTC
+MainPID=812
+
+Id=search-mcp.service
+ActiveState=active
+SubState=running
+NRestarts=0
+ActiveEnterTimestamp=Mon 2026-10-01 10:00:00 UTC
+MainPID=700
+
+Id=nginx.service
+ActiveState=active
+SubState=running
+NRestarts=0
+ActiveEnterTimestamp=Mon 2026-10-01 10:00:00 UTC
+MainPID=600
+
+Id=fail2ban.service
+ActiveState=active
+SubState=running
+NRestarts=0
+ActiveEnterTimestamp=Mon 2026-10-01 10:00:00 UTC
+MainPID=801
+
+Id=ssh.service
+ActiveState=active
+SubState=running
+NRestarts=0
+ActiveEnterTimestamp=Mon 2026-10-01 10:00:00 UTC
+MainPID=500

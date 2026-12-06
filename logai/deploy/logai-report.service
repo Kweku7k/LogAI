@@ -1,0 +1,31 @@
+[Unit]
+Description=logAi: daily AI email report
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=monitor
+Group=monitor
+SupplementaryGroups=adm systemd-journal
+EnvironmentFile=/etc/logai/.env
+Environment=LOGAI_CONFIG=/etc/logai/config.toml LOGAI_ENV=/etc/logai/.env PYTHONDONTWRITEBYTECODE=1
+WorkingDirectory=/opt/logai
+ExecStart=/opt/logai/venv/bin/python -m logai.main
+TimeoutStartSec=900
+
+# Stay out of the apps' way: under memory pressure the monitor gets killed, not uwsgi or Celery.
+Nice=10
+IOSchedulingClass=idle
+MemoryMax=250M
+CPUQuota=50%
+OOMScoreAdjust=500
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+ReadWritePaths=/var/lib/logai

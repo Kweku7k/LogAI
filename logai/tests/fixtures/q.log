@@ -1,0 +1,18 @@
+[pid: 901|app: 0|req: 1/1] 10.0.0.5 () {40 vars in 700 bytes} [Sun Nov 22 06:59:58 2026] GET /health => generated 2 bytes in 1 msecs (HTTP/1.1 200) 2 headers in 79 bytes (1 switches on core 0)
+*** Starting uWSGI 2.0.28 (64bit) on [Sun Nov 22 08:15:02 2026] ***
+[pid: 901|app: 0|req: 2/2] 192.0.2.20 () {44 vars in 900 bytes} [Sun Nov 22 09:01:12 2026] POST /api/v1/crm/signin => generated 120 bytes in 88 msecs (HTTP/1.1 200) 3 headers in 120 bytes (1 switches on core 0)
+[pid: 902|app: 0|req: 3/3] 192.0.2.21 () {44 vars in 900 bytes} [Sun Nov 22 09:14:55 2026] POST /api/v1/crm/orders?token=abc => generated 300 bytes in 30 msecs (HTTP/1.1 500) 3 headers in 120 bytes (1 switches on core 0)
+[pid: 902|app: 0|req: 4/4] 192.0.2.21 () {44 vars in 900 bytes} [Sun Nov 22 10:02:41 2026] POST /api/v1/crm/orders => generated 300 bytes in 31 msecs (HTTP/1.1 500) 3 headers in 120 bytes (1 switches on core 0)
+Traceback (most recent call last):
+  File "/var/www/WebApp/q/crm/routes.py", line 2210, in create_order
+    conn = engine.connect()
+  File "/var/www/WebApp/env/lib/python3.12/site-packages/sqlalchemy/engine/base.py", line 3273, in connect
+sqlalchemy.exc.OperationalError: (psycopg.OperationalError) connection failed (postgresql://doadmin:SuperSecretPw123@db.internal.example.net:25060/caching_log_merged?sslmode=require)
+[pid: 902|app: 0|req: 5/5] 192.0.2.21 () {44 vars in 900 bytes} [Sun Nov 22 11:30:00 2026] GET /dashboard => generated 9000 bytes in 12 msecs (HTTP/1.1 200) 3 headers in 120 bytes (1 switches on core 0)
+Sending OTP to kofi.mensah@example.com phone 0241234567
+login ok token=eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjMifQ.abcdefghijk
+Mon Nov 23 02:11:45 2026 - *** HARAKIRI ON WORKER 3 (pid: 903, try: 1) ***
+DAMN ! worker 3 (pid: 903) died, killed by signal 9 :( trying respawn ...
+Respawned uWSGI worker 3 (new pid: 1203)
+[pid: 1203|app: 0|req: 6/6] 192.0.2.22 () {44 vars in 900 bytes} [Mon Nov 23 06:59:59 2026] GET /health => generated 2 bytes in 1 msecs (HTTP/1.1 200) 2 headers in 79 bytes (1 switches on core 0)
+[pid: 1203|app: 0|req: 7/7] 192.0.2.22 () {44 vars in 900 bytes} [Mon Nov 23 07:00:01 2026] GET /outside-window => generated 2 bytes in 1 msecs (HTTP/1.1 500) 2 headers in 79 bytes (1 switches on core 0)

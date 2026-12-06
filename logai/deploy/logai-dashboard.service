@@ -1,0 +1,34 @@
+[Unit]
+Description=logAi dashboard (read-only, localhost only)
+After=network-online.target
+
+[Service]
+User=monitor
+Group=monitor
+Environment=LOGAI_CONFIG=/etc/logai/config.toml LOGAI_ENV=/etc/logai/.env PYTHONDONTWRITEBYTECODE=1
+WorkingDirectory=/opt/logai
+ExecStart=/opt/logai/venv/bin/python -m logai.dashboard
+Restart=on-failure
+RestartSec=5
+
+Nice=10
+MemoryMax=80M
+CPUQuota=25%
+OOMScoreAdjust=500
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+# Reads the samples DB and reports; writes nothing (SQLite WAL needs the dir writable for readers).
+ReadWritePaths=/var/lib/logai
+# Only loopback sockets.
+IPAddressDeny=any
+IPAddressAllow=localhost
+
+[Install]
+WantedBy=multi-user.target

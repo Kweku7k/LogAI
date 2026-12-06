@@ -1,0 +1,4 @@
+{"cpu_count": 2, "boot_time": "2026-10-01T10:00:00+00:00", "rebooted_in_window": false, "uptime_hours": 1269.0,
+ "mem_total_mb": 1967, "swap_total_mb": 0, "disk_total_gb": 48.3, "disk_pct_now": 83.4, "disk_free_gb_now": 8.0,
+ "reboot_required": true, "reboot_required_pkgs": ["linux-image-6.8.0-90-generic"],
+ "updates_pending": 14, "security_updates_pending": 6}

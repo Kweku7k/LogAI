@@ -1,0 +1,2 @@
+Nov 22 16:19:58 demo-host kernel: oom-kill:constraint=CONSTRAINT_NONE,nodemask=(null),cpuset=/,mems_allowed=0,global_oom,task_memcg=/system.slice/webapp.service,task=uwsgi,pid=9911,uid=998
+Nov 22 16:19:58 demo-host kernel: Out of memory: Killed process 9911 (uwsgi) total-vm:812345kB, anon-rss:401234kB, file-rss:0kB, shmem-rss:0kB, UID:998 pgtables:1234kB oom_score_adj:0
