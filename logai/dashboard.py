@@ -343,7 +343,9 @@ def summary_json(data: dict) -> dict:
 # ---------------------------------------------------------------- server
 
 def make_handler(cfg, port: int):
-    allowed_hosts = {f"127.0.0.1:{port}", f"localhost:{port}", f"[::1]:{port}"}
+    # Any local port is fine (you may tunnel 8787 to another port on your laptop); only the
+    # hostname matters for blocking DNS rebinding.
+    allowed_hosts = {"127.0.0.1", "localhost", "[::1]"}
 
     class Handler(BaseHTTPRequestHandler):
         server_version = "logAi"
@@ -365,7 +367,9 @@ def make_handler(cfg, port: int):
 
         def do_GET(self):  # noqa: N802
             # Refuse other Host names so a web page can't reach the dashboard by DNS rebinding.
-            if self.headers.get("Host", "") not in allowed_hosts:
+            host = self.headers.get("Host", "")
+            name = host.rsplit(":", 1)[0] if not host.endswith("]") else host
+            if name.lower() not in allowed_hosts:
                 return self._send(421, b"Open the dashboard at http://localhost:%d" % port, "text/plain")
             path = self.path.split("?", 1)[0]
             try:

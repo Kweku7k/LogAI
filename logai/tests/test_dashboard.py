@@ -89,6 +89,14 @@ def test_server_only_answers_localhost_and_only_reads(tmp_path):
                 urllib.request.urlopen(base + path); raise AssertionError(path)
             except urllib.error.HTTPError as e:
                 assert e.code == 404, path
+        tunnelled = urllib.request.Request(base + "/", headers={"Host": "localhost:9999"})
+        assert urllib.request.urlopen(tunnelled).status == 200
+        for evil in ("evil.example.com", "evil.example.com:%d" % port, "localhost.evil.com:%d" % port):
+            try:
+                urllib.request.urlopen(urllib.request.Request(base + "/", headers={"Host": evil}))
+                raise AssertionError(evil)
+            except urllib.error.HTTPError as e:
+                assert e.code == 421, evil
         req = urllib.request.Request(base + "/", headers={"Host": "evil.example.com"})
         try:
             urllib.request.urlopen(req); raise AssertionError("host")
