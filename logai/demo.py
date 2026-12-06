@@ -62,6 +62,14 @@ def seed(root: Path, now: int) -> Config:
         (now - 3 * 86400 + 5400, "resolved", "disk", "Root disk at 91% (7.1 GB free)"),
     ]:
         conn.execute("INSERT INTO alert_log(ts, kind, key, message) VALUES(?,?,?,?)", (ts, kind, key, msg))
+    conn.executemany("INSERT INTO logins(ts, kind, user, ip, method, detail) VALUES(?,?,?,?,?,?)", [
+        (now - 40 * 60, "ssh", "deploy", "198.51.100.10", "publickey", None),
+        (now - 38 * 60, "sudo", "deploy", None, None, "/usr/bin/systemctl restart web.service"),
+        (now - 5 * 3600, "ssh", "deploy", "198.51.100.10", "publickey", None),
+        (now - 26 * 3600, "sudo_fail", "intern", None, None, "3 incorrect password attempts"),
+        (now - 27 * 3600, "ssh", "intern", "203.0.113.50", "password", None),
+        (now - 300, "failed", None, "203.0.113.4", None, json.dumps({"count": 212, "ips": {"203.0.113.4": 140, "192.0.2.77": 72}})),
+    ])
     month_start = int(datetime.fromtimestamp(now, timezone.utc).replace(day=1, hour=0, minute=0, second=0).timestamp())
     for d in range(max(1, (now - month_start) // 86400 + 1)):
         ts = month_start + d * 86400 + 7 * 3600

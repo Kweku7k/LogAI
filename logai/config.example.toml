@@ -67,6 +67,9 @@ sample_coverage_warn_pct = 80          # warn if the sampler missed too many run
 enabled = true
 cooldown_minutes = 60                  # repeat an ongoing alert at most this often
 send_recovery = true
+# Email when someone logs in over SSH: "new_ip" (an IP not seen in the last 30 days),
+# "all", or "off".
+ssh_login = "new_ip"
 
 [ai]
 enabled = true
@@ -95,3 +98,15 @@ ai_budget_usd = 5
 # Resend's free plan: 3,000 emails a month, 100 a day.
 email_monthly_quota = 3000
 email_daily_quota = 100
+
+[mcp]
+# MCP server (python -m logai.mcp_server): lets an AI assistant check status, alerts and logins.
+# Over HTTP it needs LOGAI_MCP_TOKEN in the .env and listens on localhost; reach it through an
+# SSH tunnel or an HTTPS reverse proxy.
+bind = "127.0.0.1"
+port = 8790
+# Mask the last part of IP addresses in what MCP returns (it goes to an AI model).
+mask_ips = true
+# Public hostnames allowed in the Host header when you proxy it, e.g. ["monitor.example.com"].
+allowed_hosts = []
+allowed_origins = []

@@ -108,11 +108,33 @@ def spend(conn, now: float) -> dict:
     return out
 
 
+def logins(conn, now: float, limit: int = 30) -> dict:
+    out = {"recent": [], "failed_24h": 0, "failed_ips": {}, "ssh_24h": 0}
+    if conn is None:
+        return out
+    out["recent"] = [dict(r) for r in conn.execute(
+        "SELECT * FROM logins WHERE kind != 'failed' ORDER BY ts DESC, id DESC LIMIT ?", (limit,))]
+    since = int(now) - 86400
+    out["ssh_24h"] = conn.execute("SELECT COUNT(*) FROM logins WHERE kind='ssh' AND ts>=?", (since,)).fetchone()[0]
+    ips: dict[str, int] = {}
+    for (detail,) in conn.execute("SELECT detail FROM logins WHERE kind='failed' AND ts>=?", (since,)):
+        try:
+            d = json.loads(detail or "{}")
+        except ValueError:
+            continue
+        out["failed_24h"] += int(d.get("count", 0))
+        for ip, n in (d.get("ips") or {}).items():
+            ips[ip] = ips.get(ip, 0) + int(n)
+    out["failed_ips"] = dict(sorted(ips.items(), key=lambda kv: -kv[1])[:5])
+    return out
+
+
 def collect(cfg, now: float | None = None) -> dict:
     now = now or time.time()
     conn = _ro(cfg.get("db_path"))
     data = {"now": now, "cfg": cfg, "samples": [], "last": None, "active_alerts": [], "alert_log": [],
-            "spend": spend(conn, now), "reports": report_list(cfg)}
+            "spend": spend(conn, now), "reports": report_list(cfg), "logins": {"recent": [], "failed_24h": 0,
+                                                                                "failed_ips": {}, "ssh_24h": 0}}
     data["report_name"], data["report"] = latest_report(cfg)
     if conn is not None:
         try:
@@ -122,6 +144,7 @@ def collect(cfg, now: float | None = None) -> dict:
                 "SELECT * FROM alerts WHERE active=1 ORDER BY first_ts")]
             data["alert_log"] = [dict(r) for r in conn.execute(
                 "SELECT * FROM alert_log ORDER BY ts DESC LIMIT 25")]
+            data["logins"] = logins(conn, now)
         finally:
             conn.close()
     return data
@@ -253,6 +276,22 @@ def render(data: dict) -> str:
                       f'<a class="muted small" href="/reports/{esc(n)}/report.md">md</a></li>' for n in data["reports"])
     reports = reports or '<li class="muted">No daily reports yet. The first one arrives with the next report timer run.</li>'
 
+    lg = data["logins"]
+    kind_label = {"ssh": ("SSH login", "ok"), "sudo": ("sudo", "muted"), "sudo_fail": ("sudo failed", "crit"),
+                  "new_user": ("new user", "warn")}
+    login_rows = ""
+    for e in lg["recent"]:
+        label, t = kind_label.get(e["kind"], (e["kind"], "muted"))
+        what = (f'from <span class="mono">{esc(e["ip"] or "")}</span> <span class="muted">({esc(e["method"] or "")})</span>'
+                if e["kind"] == "ssh" else f'<span class="mono">{esc(e["detail"] or "")}</span>')
+        login_rows += (f'<tr><td>{_when(e["ts"], now)}</td><td><span class="pill {t}">{esc(label)}</span></td>'
+                       f'<td><b>{esc(e["user"] or "")}</b></td><td>{what}</td></tr>')
+    login_rows = login_rows or '<tr><td colspan="4" class="muted">No logins recorded yet. They appear within 5 minutes.</td></tr>'
+    failed_ips = ", ".join(f'<span class="mono">{esc(ip)}</span> ({n})' for ip, n in lg["failed_ips"].items())
+    login_alert = str(cfg.get("alerts.ssh_login", "new_ip"))
+    login_note = {"new_ip": "You get an email when someone logs in from an IP not seen in the last 30 days.",
+                  "all": "You get an email for every SSH login.", "off": "Login emails are off."}.get(login_alert, "")
+
     s = data["samples"]
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
@@ -270,6 +309,9 @@ def render(data: dict) -> str:
 {('<div class="ai"><h3>AI summary</h3>' + md_to_html(report["ai"]["summary"]) + '</div>') if (report.get("ai") or {}).get("summary") else ''}
 <h3>Past reports</h3><ul class="plain">{reports}</ul></section>
 </div>
+<section><h2>Recent logins</h2>
+<p class="muted small">{lg["ssh_24h"]} SSH login(s) and {lg["failed_24h"]:,} failed attempt(s) in the last 24 hours{(": top sources " + failed_ips) if failed_ips else ""}. {esc(login_note)}</p>
+<table>{login_rows}</table></section>
 <section><h2>Last 24 hours</h2><div class="charts">
 <div><h3>CPU</h3>{spark(s, "cpu_pct", 100, "%")}</div>
 <div><h3>Memory used</h3>{spark(s, "mem_pct", 100, "%")}</div>
@@ -337,6 +379,7 @@ def summary_json(data: dict) -> dict:
         "findings": report.get("findings") or [],
         "active_alerts": [{"key": a["key"], "detail": a["detail"], "since": a["first_ts"]} for a in data["active_alerts"]],
         "spend": {k: v for k, v in data["spend"].items() if k != "daily"},
+        "logins": data["logins"],
     }
 
 

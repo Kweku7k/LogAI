@@ -85,12 +85,18 @@ log "Python venv"
 chown -R root:root "$APP" && chmod -R go-w "$APP" && chmod -R o+rX "$APP"
 
 log "systemd units"
-for u in logai-sample.service logai-sample.timer logai-report.service logai-report.timer logai-dashboard.service; do
+for u in logai-sample.service logai-sample.timer logai-report.service logai-report.timer logai-dashboard.service logai-mcp.service; do
   install -m 644 "$SRC/deploy/$u" "/etc/systemd/system/$u"
 done
 systemctl daemon-reload
 systemctl enable --now logai-sample.timer logai-report.timer logai-dashboard.service
 systemctl restart logai-dashboard.service
+if grep -qE '^LOGAI_MCP_TOKEN=.{24,}' "$ETC/.env"; then
+  systemctl enable -q logai-mcp.service && systemctl restart logai-mcp.service && echo "MCP server on 127.0.0.1:8790/mcp"
+else
+  systemctl disable -q --now logai-mcp.service 2>/dev/null || true
+  echo "MCP server off: add LOGAI_MCP_TOKEN to $ETC/.env and re-run this to turn it on"
+fi
 
 log "First sample"
 systemctl start logai-sample.service && echo "sample ok" || journalctl -u logai-sample -n 30 --no-pager

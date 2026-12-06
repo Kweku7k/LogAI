@@ -26,8 +26,13 @@ No agent fleet, no SaaS, no database server: a Python package, two systemd timer
   (`[OK]` / `[WARN]` / `[CRIT]`), asks an AI model for a short summary of the **redacted**
   report, and emails it with `report.md` and `report.json` attached.
 - **Dashboard**: a read-only page on `localhost` showing services, charts for the last 24
-  hours, active alerts and their history, the last report, certificates, and spend: AI cost
-  this month against your budget, tokens used, and emails sent against your Resend quota.
+  hours, active alerts and their history, recent SSH logins and sudo use, the last report,
+  certificates, and spend: AI cost this month against your budget, tokens used, and emails
+  sent against your Resend quota.
+- **Login alerts**: an email when someone logs in over SSH from an IP not seen in the last 30
+  days (or on every login, or never: `[alerts] ssh_login`).
+- **MCP server**: ask Claude or any MCP client "any alarms on my server?" and it checks
+  status, alerts, logins, the last report, metrics and spend. Read-only.
 
 The AI never decides anything. Status and alerts come from thresholds you can read in the
 config; the model only writes the summary paragraph, and logAi works fine without it.
@@ -91,6 +96,32 @@ as JSON.
 Set `ai_budget_usd`, `email_monthly_quota` and `email_daily_quota` under `[dashboard]` to see
 spend as progress bars.
 
+## MCP: check alarms from an AI assistant
+
+`python -m logai.mcp_server` exposes six read-only tools: `get_status`, `list_alerts`,
+`recent_logins`, `get_latest_report`, `get_metrics` and `get_spend`. What they return is
+redacted like the email, with IPs masked (`[mcp] mask_ips`).
+
+**Over SSH (nothing to open up).** Any client that can run a command:
+
+```json
+{"mcpServers": {"logai": {"command": "ssh", "args": ["you@your-server",
+  "sudo -u monitor /opt/logai/venv/bin/python -m logai.mcp_server --stdio --config /etc/logai/config.toml --env /etc/logai/.env"]}}}
+```
+
+**Over HTTP.** Add a token to `/etc/logai/.env` and re-run the installer; it starts
+`logai-mcp.service` on `127.0.0.1:8790/mcp`:
+
+```sh
+echo "LOGAI_MCP_TOKEN=$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')" | sudo tee -a /etc/logai/.env >/dev/null
+sudo bash /opt/logai/logai/deploy/install.sh
+```
+
+Every request needs `Authorization: Bearer <token>`. It only listens on localhost: use an SSH
+tunnel (`ssh -L 8790:127.0.0.1:8790 you@your-server`, then `http://localhost:8790/mcp`), or put
+it behind your HTTPS reverse proxy and list the public hostname under `[mcp] allowed_hosts`.
+Never serve it over plain HTTP on the internet.
+
 ## What it costs
 
 - **Email**: Resend's free plan covers 3,000 emails a month (100 a day). A quiet server
@@ -134,6 +165,7 @@ option:
 | `[ai]` | model, limits, `enabled = false` to turn the summary off |
 | `[redaction]` | IP masking and extra patterns |
 | `[dashboard]` | port, budget and quotas |
+| `[mcp]` | MCP port, IP masking, allowed hostnames behind a proxy |
 
 `HEALTHCHECK_URL` in the `.env` is an optional dead-man's switch (for example a
 [healthchecks.io](https://healthchecks.io) check with a one-day period) so you hear about it if
@@ -145,6 +177,7 @@ the daily report stops arriving.
 systemctl list-timers | grep logai
 journalctl -u logai-sample -n 20
 journalctl -u logai-dashboard -n 20
+journalctl -u logai-mcp -n 20
 ls /var/lib/logai/reports/
 ```
 

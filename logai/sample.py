@@ -11,8 +11,8 @@ import os
 import sys
 import time
 
-from . import config, db, mailer, render
-from .collectors import nginx, services
+from . import config, db, logs, mailer, redact, render
+from .collectors import auth, nginx, services
 
 
 def take_sample(cfg, conn) -> dict:
@@ -36,6 +36,38 @@ def take_sample(cfg, conn) -> dict:
     }
     db.insert_sample(conn, {**row, "services": json.dumps(svc)})
     return row
+
+
+def record_logins(cfg, conn) -> list[dict]:
+    """Read auth.log lines added since the last sample and store the login events."""
+    from datetime import datetime, timezone
+    from zoneinfo import ZoneInfo
+    path = cfg.get("logs.auth")
+    if not path:
+        return []
+    lines, state = logs.read_new(path, db.get_state(conn, "auth_log"))
+    db.set_state(conn, "auth_log", state)
+    tz = ZoneInfo(cfg.get("timezone", "UTC"))
+    found = auth.events(lines, tz, datetime.now(timezone.utc).year, redact.redact)
+    db.insert_logins(conn, found)
+    return found
+
+
+def login_conditions(cfg, conn, found: list[dict]) -> dict[str, str]:
+    """One-shot alerts for SSH logins. [alerts] ssh_login: "new_ip" (default), "all" or "off"."""
+    mode = str(cfg.get("alerts.ssh_login", "new_ip")).lower()
+    logins = [e for e in found if e["kind"] == "ssh"]
+    if mode == "off" or not logins:
+        return {}
+    known = db.known_login_ips(conn, min(e["ts"] for e in logins)) if mode == "new_ip" else set()
+    out = {}
+    for e in logins:
+        if e["ip"] in known:
+            continue
+        note = ", first login from this IP" if mode == "new_ip" else ""
+        out[f"login:{e['user']}@{e['ip']}"] = f"SSH login: {e['user']} from {e['ip']} ({e.get('method')}{note})"
+        known.add(e["ip"])
+    return out
 
 
 def conditions(cfg, row: dict, prev: dict | None) -> dict[str, str]:
@@ -95,7 +127,7 @@ def process_alerts(cfg, conn, active: dict[str, str], now: int, send=None) -> li
     for key, rec in known.items():
         if rec["active"] and key not in active:
             conn.execute("UPDATE alerts SET active=0 WHERE key=?", (key,))
-            if cfg.get("alerts.send_recovery", True) and not key.startswith("restart:"):
+            if cfg.get("alerts.send_recovery", True) and not key.startswith(("restart:", "login:")):
                 subj = f"[RESOLVED] {host}: {rec['detail']}"
                 try:
                     send(subj, f"Cleared at {time.strftime('%H:%M', time.localtime(now))}.")
@@ -118,8 +150,15 @@ def main(argv=None) -> int:
     prev = (db.recent_samples(conn, 1) or [None])[0]
     row = take_sample(cfg, conn)
     conn.commit()
+    try:
+        found = record_logins(cfg, conn)
+        conn.commit()
+    except Exception as exc:  # noqa: BLE001 - logins are extra; never lose the sample or alerts
+        print(f"login tracking failed: {type(exc).__name__}: {exc}", file=sys.stderr)
+        found = []
     if cfg.get("alerts.enabled", True) and not args.no_alerts:
-        for kind, key, msg in process_alerts(cfg, conn, conditions(cfg, row, prev), row["ts"]):
+        active = conditions(cfg, row, prev) | login_conditions(cfg, conn, found)
+        for kind, key, msg in process_alerts(cfg, conn, active, row["ts"]):
             print(f"{kind}: {key}: {msg}")
         conn.commit()
     conn.close()

@@ -189,3 +189,37 @@ def celery_parser(tz) -> TsParser:
             return None
         return datetime.fromisoformat(f"{m.group(1)}T{m.group(2)}").replace(tzinfo=tz)
     return parse
+
+
+def read_new(path: str, state: dict | None, max_bytes: int = 20_000_000) -> tuple[list[str], dict]:
+    """Lines appended to `path` since the last call. `state` = {inode, offset}. The first call
+    starts at the end (no history). After rotation, finishes the old file (path.1) first."""
+    import os
+    out: list[str] = []
+
+    def scan(p: str, start: int) -> int:
+        with open(p, "rb") as f:
+            f.seek(start)
+            data = f.read(max_bytes)
+        cut = data.rfind(b"\n") + 1   # keep a trailing partial line for next time
+        out.extend(raw.decode("utf-8", "replace") for raw in data[:cut].splitlines())
+        return start + cut
+
+    try:
+        st = os.stat(path)
+    except FileNotFoundError:
+        return [], state or {}
+    if not state:
+        return [], {"inode": st.st_ino, "offset": st.st_size}
+    if state.get("inode") != st.st_ino:
+        try:
+            if os.stat(path + ".1").st_ino == state.get("inode"):
+                scan(path + ".1", state.get("offset", 0))
+        except FileNotFoundError:
+            pass
+        offset = 0
+    else:
+        offset = state.get("offset", 0)
+        if st.st_size < offset:
+            offset = 0
+    return out, {"inode": st.st_ino, "offset": scan(path, offset)}

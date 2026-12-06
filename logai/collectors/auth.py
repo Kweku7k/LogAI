@@ -1,6 +1,7 @@
 """/var/log/auth.log: SSH logins (failed/accepted), sudo use, new users."""
 from __future__ import annotations
 
+import json
 import re
 from collections import Counter
 
@@ -66,3 +67,31 @@ def collect(ctx) -> dict:
     lines = logs.window_lines(path, ctx.since, ctx.now, logs.syslog_parser(ctx.tz, ctx.now.year),
                               ctx.cfg.get("logs.max_bytes_per_file"))
     return parse(lines, ctx.clean)
+
+
+def events(lines: list[str], tz, year: int, clean) -> list[dict]:
+    """Login-related events in freshly read auth.log lines, for the 5-minute sampler.
+    Failed SSH attempts (mostly bots) are summed into one 'failed' event."""
+    ts_of = logs.syslog_parser(tz, year)
+    out: list[dict] = []
+    failed: Counter = Counter()
+    last_ts = None
+    for line in lines:
+        ts = ts_of(line)
+        if ts is None:
+            continue
+        last_ts = int(ts.timestamp())
+        if m := _ACCEPTED.search(line):
+            out.append({"ts": last_ts, "kind": "ssh", "method": m.group(1), "user": m.group(2), "ip": m.group(3)})
+        elif m := _FAILED.search(line):
+            failed[m.group(2)] += 1
+        elif m := _SUDO_FAIL.search(line):
+            out.append({"ts": last_ts, "kind": "sudo_fail", "user": m.group(1), "detail": m.group(2)})
+        elif m := _SUDO.search(line):
+            out.append({"ts": last_ts, "kind": "sudo", "user": m.group(1), "detail": clean(m.group(2))[:200]})
+        elif m := _NEWUSER.search(line):
+            out.append({"ts": last_ts, "kind": "new_user", "user": m.group(1)})
+    if failed:
+        out.append({"ts": last_ts, "kind": "failed", "ip": failed.most_common(1)[0][0],
+                    "detail": json.dumps({"count": sum(failed.values()), "ips": dict(failed.most_common(5))})})
+    return out

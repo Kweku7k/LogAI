@@ -35,6 +35,14 @@ CREATE TABLE IF NOT EXISTS usage (
     cost_usd REAL, ok INTEGER NOT NULL DEFAULT 1
 );
 CREATE INDEX IF NOT EXISTS usage_ts ON usage(ts);
+-- SSH logins, sudo use and failed attempts, read from auth.log every 5 minutes.
+CREATE TABLE IF NOT EXISTS logins (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ts INTEGER NOT NULL,
+    kind TEXT NOT NULL,          -- 'ssh', 'sudo', 'sudo_fail', 'new_user', 'failed' (summed per sample)
+    user TEXT, ip TEXT, method TEXT, detail TEXT
+);
+CREATE INDEX IF NOT EXISTS logins_ts ON logins(ts);
 """
 
 
@@ -101,6 +109,17 @@ def record_usage(cfg, kind: str, purpose: str, ok: bool = True, model: str | Non
 def prune(conn: sqlite3.Connection, before_ts: int) -> int:
     cur = conn.execute("DELETE FROM samples WHERE ts<?", (before_ts,))
     conn.execute("DELETE FROM alert_log WHERE ts<?", (before_ts,))
+    conn.execute("DELETE FROM logins WHERE ts<?", (before_ts,))
     # Spend history is tiny and is what the dashboard's monthly totals need: keep a year.
     conn.execute("DELETE FROM usage WHERE ts<?", (before_ts - 365 * 86400,))
     return cur.rowcount
+
+
+def insert_logins(conn: sqlite3.Connection, events: list[dict]) -> None:
+    conn.executemany("INSERT INTO logins(ts, kind, user, ip, method, detail) VALUES(?,?,?,?,?,?)",
+                     [(e["ts"], e["kind"], e.get("user"), e.get("ip"), e.get("method"), e.get("detail")) for e in events])
+
+
+def known_login_ips(conn: sqlite3.Connection, before_ts: int) -> set[str]:
+    return {r[0] for r in conn.execute("SELECT DISTINCT ip FROM logins WHERE kind='ssh' AND ts<? AND ip IS NOT NULL",
+                                       (before_ts,))}
