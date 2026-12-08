@@ -1,7 +1,7 @@
 import json
 import os
 import time
-from datetime import timezone
+from datetime import datetime, timedelta, timezone
 
 from logai import dashboard, db, logs, sample
 from logai.collectors import auth
@@ -65,13 +65,19 @@ def test_login_alerts_only_for_new_ips(tmp_path):
     assert sample.login_conditions(_cfg(tmp_path, "off"), conn, first) == {}
 
 
+def _recent(lines):
+    """The same lines stamped an hour ago, so they stay inside the dashboard's 24-hour window."""
+    hour = (datetime.now(timezone.utc) - timedelta(hours=1)).strftime("%Y-%m-%dT%H")
+    return [line.replace("2026-12-06T09", hour, 1) for line in lines]
+
+
 def test_sampler_records_logins_and_dashboard_shows_them(tmp_path):
     cfg = _cfg(tmp_path)
     log = tmp_path / "auth.log"
     log.write_text("")
     conn = db.connect(cfg.get("db_path"))
     assert sample.record_logins(cfg, conn) == []      # first run starts at the end
-    log.write_text("\n".join(LINES) + "\n")
+    log.write_text("\n".join(_recent(LINES)) + "\n")
     found = sample.record_logins(cfg, conn)
     conn.commit()
     assert len(found) == 5
