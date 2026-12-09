@@ -70,6 +70,13 @@ def seed(root: Path, now: int) -> Config:
         (now - 27 * 3600, "ssh", "intern", "203.0.113.50", "password", None),
         (now - 300, "failed", None, "203.0.113.4", None, json.dumps({"count": 212, "ips": {"203.0.113.4": 140, "192.0.2.77": 72}})),
     ])
+    conn.executemany("INSERT INTO attacks(ts, ip, kind, count, sample, agent) VALUES(?,?,?,?,?,?)", [
+        (now - 25 * 60, "203.0.113.66", "inject", 6, "GET /search?q=1' OR '1'='1 → 400", "sqlmap/1.8.2#stable"),
+        (now - 25 * 60, "203.0.113.66", "tool", 41, "GET /search?q=1 → 200", "sqlmap/1.8.2#stable"),
+        (now - 3 * 3600, "192.0.2.140", "probe", 23, "GET /.env → 404\nGET /wp-login.php → 404",
+         "Mozilla/5.0 (compatible; scanner)"),
+        (now - 9 * 3600, "198.51.100.201", "notfound", 212, "GET /backup/ → 404", "Go-http-client/1.1"),
+    ])
     month_start = int(datetime.fromtimestamp(now, timezone.utc).replace(day=1, hour=0, minute=0, second=0).timestamp())
     for d in range(max(1, (now - month_start) // 86400 + 1)):
         ts = month_start + d * 86400 + 7 * 3600

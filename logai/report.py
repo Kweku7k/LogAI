@@ -121,6 +121,20 @@ def build(r: dict) -> str:
         L += ["### nginx error.log", "", f"Levels: {e.get('levels')}", ""]
         L += _table(["Count", "Message"], [[g["count"], g["sample"][:300]] for g in e.get("groups") or []])
 
+    at = r.get("attacks") or {}
+    if at.get("by_kind") or at.get("exposed"):
+        L += ["## Attacks (nginx)", ""]
+        L += _table(["Kind", "Requests", "IPs"],
+                    [[v["label"], v["requests"], v["ips"]] for v in (at.get("by_kind") or {}).values()])
+        if at.get("exposed"):
+            L += ["### Sensitive files answered with 2xx", ""]
+            L += _table(["Time", "Request", "Status", "Bytes", "IP"],
+                        [[x["ts"][11:19], x["request"], x["status"], x["bytes"], x["ip"]] for x in at["exposed"]])
+        if at.get("top_offenders"):
+            L += ["### Top offenders", ""]
+            L += _table(["Requests", "IP", "Kind", "Example", "User-Agent"],
+                        [[x["count"], x["ip"], x["label"], x["sample"], x["agent"][:80]] for x in at["top_offenders"]])
+
     au = r.get("auth") or {}
     f2 = r.get("fail2ban") or {}
     L += ["## Security", ""]
