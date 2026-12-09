@@ -1,6 +1,7 @@
-"""App log files: uwsgi `logto` logs and Celery `--logfile` logs.
+"""App log files: uwsgi `logto` logs, Celery `--logfile` logs, and JSON lines from logai.handler.
 
-Each app is listed in config under [apps.<name>] with `path` and `format` ("uwsgi" or "celery").
+Each app is listed in config under [apps.<name>] with `path` and `format` ("uwsgi", "celery" or
+"json").
 
 uwsgi request: '[pid: 12|app: 0|req: 5/9] 1.2.3.4 () {40 vars in 700 bytes} [Wed Dec  3 05:11:44 2026]
                 GET /x => generated 12 bytes in 5 msecs (HTTP/1.1 500) 3 headers in 99 bytes ...'
@@ -10,6 +11,7 @@ so tracebacks stay attached to the request that produced them.
 """
 from __future__ import annotations
 
+import json
 import re
 from collections import Counter
 from pathlib import Path
@@ -111,7 +113,50 @@ def parse(lines, fmt: str) -> dict:
             "tracebacks": tracebacks, "requests": requests}
 
 
+def json_record(line: str) -> dict | None:
+    try:
+        rec = json.loads(line)
+    except ValueError:
+        return None
+    return rec if isinstance(rec, dict) else None
+
+
+def location(rec: dict) -> str:
+    """Where an error happened: the handler's innermost own-code frame, else the logging call."""
+    w = rec.get("where") or {}
+    if w.get("file"):
+        return f"{w['file']}:{w.get('line')} in {w.get('func')}"
+    return f"{rec.get('file')}:{rec.get('line')} in {rec.get('func')}" if rec.get("file") else ""
+
+
+def error_message(rec: dict) -> str:
+    what = f"{rec['exc_type']}: {rec.get('exc_msg', '')}" if rec.get("exc_type") else rec.get("msg", "")
+    where = location(rec)
+    return f"{what} (at {where})" if where else what
+
+
+def parse_json(lines) -> dict:
+    """JSON lines from logai.handler: levels, errors with their location, and tracebacks."""
+    levels: Counter = Counter()
+    errors, tracebacks = [], []
+    for ts, line in lines:
+        rec = json_record(line)
+        if rec is None:
+            continue
+        level = str(rec.get("level", "")).upper()
+        levels[level] += 1
+        if level not in ("ERROR", "CRITICAL"):
+            continue
+        errors.append((ts, error_message(rec)))
+        if rec.get("traceback"):
+            tracebacks.append((ts, error_message(rec), rec["traceback"]))
+    return {"levels": levels, "events": Counter(), "statuses": Counter(), "errors": errors,
+            "tracebacks": tracebacks, "requests": 0}
+
+
 def _parser(fmt: str, tz):
+    if fmt == "json":
+        return logs.json_parser(tz)
     return logs.uwsgi_parser(tz) if fmt == "uwsgi" else logs.celery_parser(tz)
 
 
@@ -122,14 +167,14 @@ def collect_one(ctx, path: str, fmt: str) -> dict:
         return {"log_path": path, "format": fmt, "missing": True}
     lines = logs.window_lines(path, ctx.since, ctx.now, _parser(fmt, ctx.tz),
                               ctx.cfg.get("logs.max_bytes_per_file"))
-    r = parse(lines, fmt)
+    r = parse_json(lines) if fmt == "json" else parse(lines, fmt)
     errors = [(ts, ctx.clean(m)) for ts, m in r["errors"]]
     tbs = [(ts, ctx.clean(last)) for ts, last, _ in r["tracebacks"]]
     tb_samples = {ctx.clean(last): ctx.clean(full) for _, last, full in r["tracebacks"]}
     grouped_tb = aggregate.group(tbs, top=10)
     for g in grouped_tb:
         g["traceback_tail"] = tb_samples.get(g["sample"], "")[-1500:]
-    events = UWSGI_EVENTS if fmt == "uwsgi" else CELERY_EVENTS
+    events = {} if fmt == "json" else UWSGI_EVENTS if fmt == "uwsgi" else CELERY_EVENTS
     return {
         "log_path": path,
         "format": fmt,

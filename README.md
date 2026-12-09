@@ -79,6 +79,54 @@ key for the AI summary. Tested on Ubuntu 24.04.
    server has none. Re-running it upgrades in place.
 4. **Check it**: `sudo systemctl start logai-report.service` sends a report right away.
 
+## Python apps: errors with the line they came from
+
+`logai/handler.py` is a logging handler for your own Python apps (Flask, Django, FastAPI,
+Celery…). It writes warnings and errors as JSON lines, and for an exception it records the type,
+the full traceback and the innermost frame in *your* code, like `shop/checkout.py:142 in add_item`.
+It only uses the standard library, so you can copy the one file into your app:
+
+```python
+import logging
+from logai_handler import install   # the file copied in as logai_handler.py
+
+install("/var/log/shop/logai.jsonl")   # root logger, WARNING and up, plus uncaught exceptions
+```
+
+Then point logAi at it:
+
+```toml
+[apps.shop]
+path = "/var/log/shop/logai.jsonl"
+format = "json"
+```
+
+The first time an error with a new type and location appears you get an alert ("New error in
+shop: KeyError: 'cart_id' (at shop/checkout.py:142 in add_item)" with the end of the traceback).
+Repeats are counted but don't alert again. The dashboard lists them under "App errors", MCP has
+`list_app_errors`, and the daily report groups them with their tracebacks for the AI summary.
+Give the `monitor` user read access to the file (for example group `adm`, mode 640).
+
+## Apps on Render
+
+Not everything runs on a server you can SSH into. For apps on [Render](https://render.com), logAi
+reads the logs through Render's API on the same 5-minute timer, from the same server (or any
+machine) logAi runs on:
+
+```toml
+[render.services]
+api = "srv-abc123"          # the service id from the Render dashboard
+```
+
+Put `RENDER_API_KEY` (Render → Account Settings → API Keys) in the `.env` and check it with
+`python -m logai.platforms.render --check`. Per service, logAi records requests, 4xx and 5xx from
+Render's request logs and the app's error lines. It alerts on a 5xx spike
+(`status_5xx_per_sample`), on the first time each distinct error appears, and when the API keeps
+failing. The daily report gets a "Hosted services" section.
+
+On Render, call `install(None)` from `logai/handler.py` (JSON lines on stdout) so errors arrive
+with their exception type and `file:line`. Plain log lines at level error are counted by message.
+
 ## The dashboard
 
 It listens on `127.0.0.1:8787` only and has no login, so reach it through SSH:
@@ -98,8 +146,8 @@ spend as progress bars.
 
 ## MCP: check alarms from an AI assistant
 
-`python -m logai.mcp_server` exposes six read-only tools: `get_status`, `list_alerts`,
-`recent_logins`, `get_latest_report`, `get_metrics` and `get_spend`. What they return is
+`python -m logai.mcp_server` exposes seven read-only tools: `get_status`, `list_alerts`,
+`recent_logins`, `list_app_errors`, `get_latest_report`, `get_metrics` and `get_spend`. What they return is
 redacted like the email, with IPs masked (`[mcp] mask_ips`).
 
 **Over SSH (nothing to open up).** Any client that can run a command, as a user with sudo
@@ -163,6 +211,7 @@ option:
 | `[journal] units` | units that log to journald instead of a file |
 | `[ssl] domains` | certificates to check (public and, optionally, the origin on 127.0.0.1) |
 | `[thresholds]` | when to warn and when to alert |
+| `[render]` | Render services to read logs from, 5xx alert threshold |
 | `[ai]` | model, limits, `enabled = false` to turn the summary off |
 | `[redaction]` | IP masking and extra patterns |
 | `[dashboard]` | port, budget and quotas |
@@ -200,12 +249,11 @@ security issues privately as described in [SECURITY.md](SECURITY.md).
 
 ## Roadmap
 
-- **Python logging handler**: send an app's own errors to logAi as they happen, not just what
-  lands in log files.
 - **Ask about an incident**: retrieve the log lines around an error (RAG over past logs) so the
   AI explains what failed with the full context, and answer follow-up questions.
 - **More channels**: Telegram and Slack alongside email for alerts and the daily report.
-- **More collectors**: PostgreSQL, Docker, gunicorn.
+- **More collectors**: PostgreSQL, Docker, gunicorn; Railway and Fly.io next to Render, and Vercel
+  through log drains.
 
 ## Community
 

@@ -86,6 +86,18 @@ def evaluate(report: dict, cfg) -> tuple[str, list[dict]]:
     if peak_5xx >= t("nginx_5xx_per_sample", 25):
         add("warning", "nginx", f"5xx spike: {peak_5xx} in a single 5-minute window")
 
+    for name, v in (report.get("platforms") or {}).items():
+        where = f"{v.get('platform', 'platform').capitalize()} {name}"
+        if v.get("missing"):
+            add("warning", "app", f"{where}: no logs read in the window (is the sampler running?)")
+            continue
+        if v.get("failed_samples"):
+            add("warning", "monitor", f"{where}: the log API failed in {v['failed_samples']} of {v['samples']} samples")
+        if v.get("requests") and v.get("pct_5xx", 0) >= t("nginx_5xx_daily_pct", 2.0):
+            add("warning", "app", f"{where}: {v['pct_5xx']}% of {v['requests']} requests were 5xx")
+        if v.get("errors", 0) >= t("app_errors_warn", 25):
+            add("warning", "app", f"{where}: {v['errors']} error lines")
+
     for c in report.get("ssl") or []:
         if "error" in c:
             add("warning", "ssl", f"Could not check {c['target']} cert for {c['domain']}: {c['error']}")

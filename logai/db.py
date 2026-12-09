@@ -43,6 +43,20 @@ CREATE TABLE IF NOT EXISTS logins (
     user TEXT, ip TEXT, method TEXT, detail TEXT
 );
 CREATE INDEX IF NOT EXISTS logins_ts ON logins(ts);
+-- Distinct errors from JSON app logs (logai.handler): one row per app + type + location.
+CREATE TABLE IF NOT EXISTS app_errors (
+    fingerprint TEXT PRIMARY KEY,
+    app TEXT NOT NULL, first_ts INTEGER NOT NULL, last_ts INTEGER NOT NULL, count INTEGER NOT NULL,
+    message TEXT, location TEXT, traceback TEXT
+);
+CREATE INDEX IF NOT EXISTS app_errors_last ON app_errors(last_ts);
+-- Per 5-minute sample and hosted service (Render ...): traffic and errors read through its API.
+CREATE TABLE IF NOT EXISTS platform_samples (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ts INTEGER NOT NULL, platform TEXT NOT NULL, service TEXT NOT NULL, ok INTEGER NOT NULL DEFAULT 1,
+    requests INTEGER, status_4xx INTEGER, status_5xx INTEGER, errors INTEGER, detail TEXT
+);
+CREATE INDEX IF NOT EXISTS platform_samples_ts ON platform_samples(ts);
 """
 
 
@@ -110,6 +124,8 @@ def prune(conn: sqlite3.Connection, before_ts: int) -> int:
     cur = conn.execute("DELETE FROM samples WHERE ts<?", (before_ts,))
     conn.execute("DELETE FROM alert_log WHERE ts<?", (before_ts,))
     conn.execute("DELETE FROM logins WHERE ts<?", (before_ts,))
+    conn.execute("DELETE FROM app_errors WHERE last_ts<?", (before_ts,))
+    conn.execute("DELETE FROM platform_samples WHERE ts<?", (before_ts,))
     # Spend history is tiny and is what the dashboard's monthly totals need: keep a year.
     conn.execute("DELETE FROM usage WHERE ts<?", (before_ts - 365 * 86400,))
     return cur.rowcount
@@ -123,3 +139,20 @@ def insert_logins(conn: sqlite3.Connection, events: list[dict]) -> None:
 def known_login_ips(conn: sqlite3.Connection, before_ts: int) -> set[str]:
     return {r[0] for r in conn.execute("SELECT DISTINCT ip FROM logins WHERE kind='ssh' AND ts<? AND ip IS NOT NULL",
                                        (before_ts,))}
+
+
+def upsert_app_error(conn: sqlite3.Connection, e: dict) -> bool:
+    """Count one occurrence; True if this fingerprint had never been seen (or was pruned)."""
+    new = conn.execute("SELECT 1 FROM app_errors WHERE fingerprint=?", (e["fingerprint"],)).fetchone() is None
+    conn.execute(
+        "INSERT INTO app_errors(fingerprint, app, first_ts, last_ts, count, message, location, traceback) "
+        "VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(fingerprint) DO UPDATE SET last_ts=excluded.last_ts, "
+        "count=app_errors.count+excluded.count, message=excluded.message, traceback=excluded.traceback",
+        (e["fingerprint"], e["app"], e["ts"], e["ts"], e.get("count", 1), e["message"], e["location"], e["traceback"]))
+    return new
+
+
+def insert_platform_sample(conn: sqlite3.Connection, row: dict) -> None:
+    cols = ("ts", "platform", "service", "ok", "requests", "status_4xx", "status_5xx", "errors", "detail")
+    conn.execute(f"INSERT INTO platform_samples({', '.join(cols)}) VALUES({', '.join('?' * len(cols))})",
+                 tuple(row.get(c) for c in cols))
