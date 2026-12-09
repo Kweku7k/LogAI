@@ -1,0 +1,8 @@
+# The hosted web app. The single-server install doesn't need these beyond logai/requirements.txt.
+starlette>=0.40
+uvicorn>=0.30
+httpx>=0.27,<1
+cryptography>=42
+python-multipart>=0.0.9
+markdown>=3.6
+psutil>=5.9
