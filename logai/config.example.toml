@@ -96,6 +96,20 @@ enabled = true
 daily_report = true                    # also post a short version of the daily report
 mask_ips = false                       # mask IPs as a.b.c.x in Telegram messages
 
+[actions]
+# Approval-gated actions: logAi proposes a fix in Telegram (block an attacking IP, restart a failed
+# service) and runs it only after an approver taps Approve. Needs Telegram (TELEGRAM_BOT_TOKEN,
+# TELEGRAM_CHAT_ID) and the installer's logai-bot / logai-act units. Off by default.
+enabled = false
+# Telegram user ids allowed to approve (numbers; get yours from @userinfobot). Required.
+approvers = []
+block_kinds = ["tool", "inject", "probe"]   # attack-watch hits that propose blocking the IP
+block_hours = 24                       # blocks expire by themselves (nftables set timeout)
+restart_failed_services = true         # propose a restart when a watched service is down
+expire_minutes = 60                    # proposals nobody answered are dropped
+# Never proposed or run as a block, on top of [attacks] trusted_ips. IPs or CIDR ranges.
+never_block = []
+
 [ai]
 enabled = true
 # Any OpenRouter model id. Cheap + capable is fine for this.

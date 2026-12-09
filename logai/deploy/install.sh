@@ -35,6 +35,8 @@ log "User and directories"
 id monitor &>/dev/null || useradd --system --no-create-home --home-dir "$VAR" --shell /usr/sbin/nologin monitor
 usermod -aG adm,systemd-journal monitor
 install -d -o monitor -g monitor -m 750 "$VAR" "$VAR/reports"
+# Approved actions: the bot (monitor) queues them here, logai-act.service (root) runs them.
+install -d -o monitor -g monitor -m 700 "$VAR/act" "$VAR/act/queue" "$VAR/act/done"
 install -d -o root -g monitor -m 750 "$ETC"
 [[ -f "$ETC/config.toml" ]] || install -o root -g monitor -m 640 "$SRC/config.example.toml" "$ETC/config.toml"
 chown root:monitor "$ETC/config.toml"; chmod 640 "$ETC/config.toml"
@@ -85,7 +87,8 @@ log "Python venv"
 chown -R root:root "$APP" && chmod -R go-w "$APP" && chmod -R o+rX "$APP"
 
 log "systemd units"
-for u in logai-sample.service logai-sample.timer logai-report.service logai-report.timer logai-dashboard.service logai-mcp.service; do
+for u in logai-sample.service logai-sample.timer logai-report.service logai-report.timer logai-dashboard.service logai-mcp.service \
+         logai-bot.service logai-act.service logai-act.path; do
   install -m 644 "$SRC/deploy/$u" "/etc/systemd/system/$u"
 done
 systemctl daemon-reload
@@ -96,6 +99,21 @@ if grep -qE '^LOGAI_MCP_TOKEN=.{24,}' "$ETC/.env"; then
 else
   systemctl disable -q --now logai-mcp.service 2>/dev/null || true
   echo "MCP server off: add LOGAI_MCP_TOKEN to $ETC/.env and re-run this to turn it on"
+fi
+
+ACTIONS=$(python3 - "$ETC/config.toml" <<'PY' 2>/dev/null || echo off
+import sys, tomllib
+a = tomllib.load(open(sys.argv[1], "rb")).get("actions", {})
+print("on" if a.get("enabled") and a.get("approvers") else "off")
+PY
+)
+if [[ "$ACTIONS" == on ]] && grep -qE '^TELEGRAM_BOT_TOKEN=.+' "$ETC/.env" && grep -qE '^TELEGRAM_CHAT_ID=.+' "$ETC/.env"; then
+  command -v nft >/dev/null || { apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq nftables; }
+  systemctl enable -q --now logai-act.path && systemctl enable -q logai-bot.service && systemctl restart logai-bot.service
+  echo "Actions on: proposals go to Telegram; approvers decide"
+else
+  systemctl disable -q --now logai-bot.service logai-act.path 2>/dev/null || true
+  echo "Actions off: set [actions] enabled = true and approvers in $ETC/config.toml, plus TELEGRAM_* in $ETC/.env"
 fi
 
 log "First sample"

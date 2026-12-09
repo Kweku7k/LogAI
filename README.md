@@ -124,6 +124,34 @@ responses are ignored (same size as `/`). Your own addresses (private ranges, `[
 trusted_ips`) are never counted. Neither are Cloudflare edge IPs: without `real_ip_header`
 nginx can't see who the visitor really is.
 
+## Actions you approve in Telegram
+
+With `[actions] enabled = true`, logAi doesn't only tell you what's wrong: it proposes the fix in
+your Telegram chat with **Approve** / **Reject** buttons, and runs it only after an approver taps
+Approve. There are three actions, and nothing else can run:
+
+| Action | Proposed when | What runs |
+|---|---|---|
+| Block IP | an IP is flagged by the attack watch (`block_kinds`) | drop its traffic for `block_hours` (nftables set with a timeout; works for Docker-published ports too) |
+| Unblock IP | (by hand) | remove it from the set |
+| Restart service | a unit in `[services] names` is down | `systemctl restart <unit>` |
+
+How it stays safe:
+
+- Only Telegram user ids in `approvers` can decide, and only in your `TELEGRAM_CHAT_ID`. Proposals
+  expire after `expire_minutes`.
+- `logai-bot.service` (user `monitor`, no privileges) records the decision and queues the action.
+  `logai-act.service` (root, started by `logai-act.path` when something is queued) checks it again
+  against the root-owned config before running it. It refuses private addresses,
+  `trusted_ips` / `never_block`, and any IP that logged in over SSH in the last 30 days (from
+  `who` and `last`, so you can't lock yourself out), and only restarts listed units.
+- The AI never writes a command. Actions are a fixed list with validated arguments, and the
+  result is posted back to the chat and shown on the dashboard.
+
+Turn it on with `enabled = true` and your Telegram user id (from @userinfobot) in `approvers`,
+then re-run the installer. Use a bot of its own for logAi: the bot long-polls Telegram, which
+doesn't work for a bot that has a webhook set elsewhere.
+
 ## The dashboard
 
 It listens on `127.0.0.1:8787` only and has no login, so reach it through SSH:
@@ -210,6 +238,7 @@ option:
 | `[thresholds]` | when to warn and when to alert |
 | `[attacks]` | attack watch on/off, which kinds alert, thresholds, trusted IPs |
 | `[telegram]` | daily report message on/off, IP masking (secrets in the `.env`) |
+| `[actions]` | approval-gated actions: on/off, approvers, what to propose, block length |
 | `[ai]` | model, limits, `enabled = false` to turn the summary off |
 | `[redaction]` | IP masking and extra patterns |
 | `[dashboard]` | port, budget and quotas |

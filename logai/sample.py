@@ -181,6 +181,15 @@ def main(argv=None) -> int:
         for kind, key, msg in process_alerts(cfg, conn, active, row["ts"]):
             print(f"{kind}: {key}: {msg}")
         conn.commit()
+        try:
+            from . import actions
+            if actions.enabled(cfg):
+                for kind, target, reason in actions.proposals_from(cfg, hits, active):
+                    aid = actions.propose(cfg, conn, kind, target, reason, row["ts"])
+                    if aid:
+                        print(f"proposed action {aid}: {kind} {target}")
+        except Exception as exc:  # noqa: BLE001 - proposals are extra; alerts already went out
+            print(f"action proposals failed: {type(exc).__name__}: {exc}", file=sys.stderr)
     conn.close()
     return 0
 

@@ -153,13 +153,18 @@ def attacks(conn, now: float, limit: int = 20) -> dict:
     return out
 
 
+def recent_actions(conn, limit: int = 10) -> list[dict]:
+    from . import actions
+    return actions.recent(conn, limit) if conn is not None else []
+
+
 def collect(cfg, now: float | None = None) -> dict:
     now = now or time.time()
     conn = _ro(cfg.get("db_path"))
     data = {"now": now, "cfg": cfg, "samples": [], "last": None, "active_alerts": [], "alert_log": [],
             "spend": spend(conn, now), "reports": report_list(cfg), "logins": {"recent": [], "failed_24h": 0,
                                                                                 "failed_ips": {}, "ssh_24h": 0},
-            "attacks": attacks(None, now)}
+            "attacks": attacks(None, now), "actions": []}
     data["report_name"], data["report"] = latest_report(cfg)
     if conn is not None:
         try:
@@ -171,6 +176,7 @@ def collect(cfg, now: float | None = None) -> dict:
                 "SELECT * FROM alert_log ORDER BY ts DESC LIMIT 25")]
             data["logins"] = logins(conn, now)
             data["attacks"] = attacks(conn, now)
+            data["actions"] = recent_actions(conn)
         finally:
             conn.close()
     return data
@@ -339,6 +345,20 @@ def render(data: dict) -> str:
                              if at["by_kind"].get(k))
     alert_kinds = ", ".join(cfg.get("attacks.alert_kinds", ["tool", "inject"]) or []) or "none"
 
+    actions_html = ""
+    if cfg.get("actions.enabled", False) or data["actions"]:
+        tone = {"done": "ok", "pending": "warn", "approved": "warn", "running": "warn", "failed": "crit"}
+        rows = ""
+        for a in data["actions"]:
+            rows += (f'<tr><td>{_when(a["created_ts"], now)}</td>'
+                     f'<td><span class="pill {tone.get(a["status"], "muted")}">{esc(a["status"])}</span></td>'
+                     f'<td>{esc(a["kind"].replace("_", " "))} <span class="mono">{esc(a["target"])}</span></td>'
+                     f'<td class="muted small">{esc(a["decided_by"] or "")}</td>'
+                     f'<td class="mono">{esc(a["result"] or "")}</td></tr>')
+        rows = rows or '<tr><td colspan="5" class="muted">No actions proposed yet.</td></tr>'
+        actions_html = (f'<section><h2>Actions</h2><p class="muted small">Proposed in Telegram; run only after an '
+                        f'approver taps Approve.</p><table>{rows}</table></section>')
+
     s = data["samples"]
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
@@ -362,6 +382,7 @@ def render(data: dict) -> str:
 <section><h2>Attacks</h2>
 <p class="muted small">{at["ips_24h"]} IP(s) crossed an attack-watch threshold in the last 24 hours{(". Requests: " + attack_kinds) if attack_kinds else ""}. Alerts for: {esc(alert_kinds)}.</p>
 <table>{attack_rows}</table></section>
+{actions_html}
 <section><h2>Last 24 hours</h2><div class="charts">
 <div><h3>CPU</h3>{spark(s, "cpu_pct", 100, "%")}</div>
 <div><h3>Memory used</h3>{spark(s, "mem_pct", 100, "%")}</div>
@@ -432,6 +453,7 @@ def summary_json(data: dict) -> dict:
         "spend": {k: v for k, v in data["spend"].items() if k != "daily"},
         "logins": data["logins"],
         "attacks": data["attacks"],
+        "actions": data["actions"],
     }
 
 

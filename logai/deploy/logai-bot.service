@@ -1,0 +1,32 @@
+[Unit]
+Description=logAi Telegram bot: approve or reject proposed actions
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=monitor
+Group=monitor
+EnvironmentFile=/etc/logai/.env
+Environment=LOGAI_CONFIG=/etc/logai/config.toml LOGAI_ENV=/etc/logai/.env PYTHONDONTWRITEBYTECODE=1
+WorkingDirectory=/opt/logai
+ExecStart=/opt/logai/venv/bin/python -m logai.bot
+Restart=on-failure
+RestartSec=10
+
+Nice=10
+MemoryMax=120M
+CPUQuota=20%
+OOMScoreAdjust=500
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+ReadWritePaths=/var/lib/logai
+
+[Install]
+WantedBy=multi-user.target

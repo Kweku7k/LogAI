@@ -77,6 +77,15 @@ def seed(root: Path, now: int) -> Config:
          "Mozilla/5.0 (compatible; scanner)"),
         (now - 9 * 3600, "198.51.100.201", "notfound", 212, "GET /backup/ → 404", "Go-http-client/1.1"),
     ])
+    from . import actions
+    actions.ensure_schema(conn)
+    conn.executemany("INSERT INTO actions(created_ts, kind, target, reason, status, decided_by, decided_ts, done_ts, "
+                     "result) VALUES(?,?,?,?,?,?,?,?,?)", [
+        (now - 24 * 60, "block_ip", "203.0.113.66", "Using an attack tool: 41 requests in 5 minutes.", "done",
+         "admin (12345678)", now - 22 * 60, now - 22 * 60, "203.0.113.66 blocked for 24h"),
+        (now - 4 * 60, "restart_service", "worker", "worker.service is failed (failed)", "pending",
+         None, None, None, None),
+    ])
     month_start = int(datetime.fromtimestamp(now, timezone.utc).replace(day=1, hour=0, minute=0, second=0).timestamp())
     for d in range(max(1, (now - month_start) // 86400 + 1)):
         ts = month_start + d * 86400 + 7 * 3600
