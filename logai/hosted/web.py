@@ -19,10 +19,10 @@ from starlette.datastructures import MutableHeaders
 from starlette.middleware import Middleware
 from starlette.requests import Request
 from starlette.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
-from starlette.routing import Route
+from starlette.routing import Mount, Route
+from starlette.staticfiles import StaticFiles
 
-from ..dashboard import CSS as DASH_CSS
-from . import crypto, pipeline, sources, worker as worker_mod
+from . import crypto, landing, pipeline, sources, worker as worker_mod
 from .store import Store, token_hash
 
 esc = html.escape
@@ -48,48 +48,25 @@ MESSAGES = {
 
 # ---------------------------------------------------------------- page shell
 
-FORM_CSS = """
-.wrap>section:not(.verdict){border-top:1px solid var(--rule);padding:20px 0 26px}
-.wrap{max-width:1120px;margin:0 auto;padding:28px 32px 8px}.narrow{max-width:440px;margin:56px auto;padding:0 20px}
-form.stack{display:flex;flex-direction:column;gap:14px}label{display:flex;flex-direction:column;gap:5px;font-size:14px;font-weight:600}
-label small{font-weight:400;color:var(--sub)}
-input,select,textarea{font:inherit;font-weight:400;padding:9px 11px;border:1px solid var(--rule);border-radius:7px;background:var(--sheet);color:var(--ink)}
-input:focus-visible,select:focus-visible,button:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
-button,.btn{font:inherit;font-weight:600;font-size:14px;padding:9px 16px;border-radius:7px;border:1px solid var(--ink);background:var(--ink);color:var(--paper);cursor:pointer;text-decoration:none;display:inline-block}
-button.quiet,.btn.quiet{background:transparent;color:var(--ink);border-color:var(--rule)}button.danger{background:transparent;color:var(--crit);border-color:var(--crit)}
-button.link{background:none;border:0;padding:0;color:var(--accent);font-weight:500;text-decoration:underline;text-underline-offset:2px}
-.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.flash{padding:11px 14px;border-radius:8px;margin:0 0 20px;font-size:14px}
-.flash.ok{background:var(--okbg);color:var(--ok)}.flash.warn{background:var(--warnbg);color:var(--warn)}.flash.crit{background:var(--critbg);color:var(--crit)}
-pre{font-family:var(--mono);font-size:12.5px;background:var(--mutedbg);padding:12px 14px;border-radius:8px;overflow-x:auto;margin:6px 0 14px;line-height:1.5}
-.kinds{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:8px 0 24px}
-.kinds a{display:block;padding:14px 16px;border:1px solid var(--rule);border-radius:9px;background:var(--sheet);color:var(--ink);text-decoration:none}
-.kinds a[aria-current]{border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink)}.kinds b{display:block}.kinds span{font-size:13px;color:var(--sub)}
-details summary{cursor:pointer;color:var(--accent);font-size:13.5px}details p{white-space:pre-wrap;margin:6px 0}
-.explained{background:var(--paper);border-left:3px solid var(--accent);padding:8px 12px;margin-top:6px;border-radius:0 6px 6px 0;white-space:pre-wrap;font-size:14px}
-.hero{max-width:760px;margin:64px auto 40px;padding:0 24px}.hero h1{max-width:22ch;font-size:clamp(30px,4.4vw,46px)}
-.hero p{font-size:17px;color:var(--sub);max-width:60ch}.points{max-width:760px;margin:0 auto 64px;padding:0 24px}
-.points li{margin:10px 0}.who{color:var(--sub);font-size:13.5px}
-@media (max-width:760px){.wrap{padding:18px 16px}.kinds{grid-template-columns:1fr 1fr}}
-"""
 
 
-def page(title: str, body: str, user: dict | None = None, wide: bool = True) -> HTMLResponse:
+def page(title: str, body: str, user: dict | None = None, wide: bool = True, active: str = "") -> HTMLResponse:
     if user:
-        nav = ('<nav aria-label="Main"><a href="/app">Overview</a><a href="/app/sources/new">Add a source</a>'
-               '<a href="/app/settings">Settings</a></nav>'
-               f'<form method="post" action="/logout" class="row" style="margin-left:auto">'
-               f'<span class="who">{esc(user["email"])}</span><input type="hidden" name="csrf" value="{esc(user["csrf"])}">'
-               '<button class="link" type="submit">Log out</button></form>')
+        links = [("/app", "Overview"), ("/app/sources/new", "Add a source"), ("/app/settings", "Settings")]
+        nav_links = "".join(f'<a href="{h}"{" aria-current=page" if h == active else ""}>{t}</a>' for h, t in links)
+        right = (f'<span class="who">{esc(user["email"])}</span>'
+                 f'<form method="post" action="/logout"><input type="hidden" name="csrf" value="{esc(user["csrf"])}">'
+                 '<button class="quiet" type="submit" style="height:32px;padding:0 17px;font-size:12.5px">Log out</button></form>')
     else:
-        nav = ('<nav aria-label="Main" style="margin-left:auto"><a href="/login">Log in</a>'
-               '<a href="/signup">Create an account</a></nav>')
+        nav_links = '<a href="/#how">How it works</a><a href="/#sources">Sources</a>'
+        right = '<a class="plain-link" href="/login">Log in</a><a class="pill-btn hot" href="/signup">Create an account</a>'
     return HTMLResponse(f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{esc(title)}: logAi</title><style>{DASH_CSS}{FORM_CSS}</style></head><body>
-<header class="top"><a class="brand" href="{'/app' if user else '/'}" style="color:inherit;text-decoration:none">
-<span class="mark" aria-hidden="true"></span>logAi</a>{nav}</header>
+<title>{esc(title)}: logAi</title><link rel="stylesheet" href="/static/theme.css"></head><body>
+<header class="nav"><a class="logo" href="{'/app' if user else '/'}">{landing.LOGO}logAi</a>
+<nav class="links" aria-label="Main">{nav_links}</nav><div class="nav-right">{right}</div></header>
 <main class="{'wrap' if wide else ''}">{body}</main>
-<footer class="muted small">logAi is open source: <a href="{REPO}">{REPO.removeprefix("https://")}</a></footer></body></html>""")
+<footer class="site"><span>logAi is open source.</span><a href="{REPO}">{REPO.removeprefix("https://")}</a></footer></body></html>""")
 
 
 def flash(request: Request) -> str:
@@ -185,34 +162,40 @@ def need_user(fn):
 async def home(request: Request):
     if current_user(request):
         return RedirectResponse("/app", status_code=303)
-    body = f"""<section class="hero"><h1>Know when your app breaks, and which line broke it.</h1>
-<p>logAi reads your app's logs on Vercel, Railway and Render, groups the errors by the file and line they came from,
-and messages you in Telegram the first time a new one appears. Bring your own AI key and it explains each error in plain words.</p>
-<p class="row"><a class="btn" href="/signup">Create an account</a><a class="btn quiet" href="/login">Log in</a></p></section>
-<section class="points"><h2>What you get</h2><ul>
-<li><b>Free plans work.</b> Vercel Hobby, Railway and Render are read through their own APIs with a token you create. No log drain or paid add-on.</li>
-<li><b>Any other app</b> can post errors to a private URL with a few lines of code (Python, Node, Next.js, or curl).</li>
-<li><b>Errors with their location.</b> Stack traces are read for the innermost frame of your code, so an alert says <code>app/api/checkout/route.ts:42</code>, not just "500".</li>
-<li><b>Your keys stay yours.</b> AI and platform keys are encrypted at rest and only used for your own sources. Log text is scrubbed of tokens and passwords before it is stored or sent to the AI.</li>
-<li><b>Open source.</b> Run it on your own server instead: <a href="{REPO}">{REPO.removeprefix("https://")}</a>.</li></ul></section>"""
-    return page("Errors from your apps, with the line they came from", body, wide=False)
+    return HTMLResponse(landing.render(request.app.state.signup == "open", REPO))
+
+
+SAMPLE_ALERT = """● New error in acme-web (Vercel)
+
+TypeError: Cannot read properties of
+  undefined (reading 'id')
+at app/api/user/route.ts:17 in getUser
+41× in 5 min, first at 14:02 UTC
+
+Why: session.user is undefined once the
+auth cookie expires. Check it first."""
 
 
 def auth_form(title: str, action: str, button: str, error: str = "", email: str = "", extra: str = "") -> str:
     err = f'<p class="flash crit" role="alert">{esc(error)}</p>' if error else ""
-    return f"""<div class="narrow"><h1 style="font-size:28px">{esc(title)}</h1>{err}
+    signup = action == "/signup"
+    head = ("Millions of log lines. <em>One line that matters.</em>" if signup
+            else "Welcome back. <em>Here's what broke.</em>")
+    return f"""<div class="auth"><aside class="side"><div><p class="eyebrow" style="color:#2A1406">logAi</p>
+<h1>{head}</h1></div><pre>{esc(SAMPLE_ALERT)}</pre></aside>
+<div class="form"><div><h1>{esc(title)}</h1>{err}
 <form class="stack" method="post" action="{action}">
 <label>Email<input type="email" name="email" value="{esc(email)}" autocomplete="email" required maxlength="254"></label>
 <label>Password<input type="password" name="password" required minlength="10" maxlength="200"
-autocomplete="{'new-password' if action == '/signup' else 'current-password'}">
-{'<small>At least 10 characters.</small>' if action == '/signup' else ''}</label>
-<button type="submit">{esc(button)}</button></form>{extra}</div>"""
+autocomplete="{'new-password' if signup else 'current-password'}">
+{'<small>At least 10 characters.</small>' if signup else ''}</label>
+<button class="hot" type="submit">{esc(button)}</button></form>{extra}</div></div></div>"""
 
 
 async def signup(request: Request):
     app = request.app.state
     if app.signup != "open":
-        return page("Sign-up is closed", '<div class="narrow"><h1>Sign-up is closed</h1><p>Ask the person who runs this logAi for an account.</p></div>', wide=False)
+        return page("Sign-up is closed", '<div class="wrap"><h1>Sign-up is closed</h1><p class="note">Ask the person who runs this logAi for an account.</p></div>', wide=False)
     switch = '<p class="muted small">Already have an account? <a href="/login">Log in</a></p>'
     if request.method == "GET":
         return page("Create an account", auth_form("Create an account", "/signup", "Create account", extra=switch), wide=False)
@@ -359,7 +342,11 @@ async def overview(request: Request, user: dict):
     elif new:
         tone, state = "warn", "New errors"
         head = f"{len(new)} new error{'s' if len(new) > 1 else ''} in the last 24 hours."
-        sub = esc(new[0]["message"][:200])
+        first = new[0]
+        tail = f" (at {first['location']})" if first["location"] else ""
+        sub = esc((first["message"][: -len(tail)] if tail and first["message"].endswith(tail) else first["message"])[:200])
+        if first["location"]:
+            sub += f" at {esc(first['location'])}"
     else:
         tone, state, head = "ok", "All quiet", "Nothing new is breaking."
         sub = f"Watching {len(srcs)} source{'s' if len(srcs) > 1 else ''}."
@@ -379,7 +366,7 @@ async def overview(request: Request, user: dict):
 <section><h2>Errors <span class="count">{len(errs) or ''}</span></h2>
 <p class="note">Grouped by where they happened. The first of each group is sent to Telegram.</p>{errors_table(errs, user, now)}</section>
 <section><h2>Alerts</h2><table>{alerts}</table></section>"""
-    return page("Overview", body, user)
+    return page("Overview", body, user, active="/app")
 
 
 KIND_HELP = {
@@ -453,17 +440,17 @@ async def new_source(request: Request, user: dict):
     fields = "".join(field_html(k, lbl, t, h, values.get(k, "") if t != "password" else "")
                      for k, lbl, t, h in KIND_FIELDS[kind])
     err = f'<p class="flash crit" role="alert">{esc(error)}</p>' if error else ""
-    body = f"""{flash(request)}<h1 style="font-size:28px">Add a source</h1><p class="note">Where does the app run?</p>
+    body = f"""{flash(request)}<p class="eyebrow">Sources</p><h1>Add a source. <em>Where does the app run?</em></h1>
 <div class="kinds">{tabs}</div>{err}
-<form class="stack" method="post" action="/app/sources/new" style="max-width:520px">
+<div class="sheet form-card"><form class="stack" method="post" action="/app/sources/new">
 <input type="hidden" name="csrf" value="{esc(user['csrf'])}"><input type="hidden" name="kind" value="{kind}">
 <label>Name<input name="name" value="{esc(values.get('name', ''))}" required maxlength="60" placeholder="checkout-api"><small>How alerts will call it.</small></label>
 {fields}
 <label>5xx alert threshold (optional)<input name="spike" inputmode="numeric" value="{esc(values.get('spike', ''))}" placeholder="20">
 <small>Alert when a 5-minute window has at least this many 5xx responses.</small></label>
 <p class="muted small">Keys are encrypted before they are stored, and only used to read this source.</p>
-<div class="row"><button type="submit">Add source</button></div></form>"""
-    return page("Add a source", body, user)
+<div class="row"><button class="hot" type="submit">Add source</button></div></form></div>"""
+    return page("Add a source", body, user, active="/app/sources/new")
 
 
 def ingest_help(base: str, token: str, conf: dict) -> str:
@@ -541,8 +528,9 @@ async def source_page(request: Request, user: dict):
                   f'<form class="row" method="post" action="/app/sources/{sid}/settings" style="margin-top:8px">{csrf}'
                   '<input type="password" name="token" placeholder="New token" maxlength="300" autocomplete="off">'
                   '<button class="quiet" type="submit">Save</button></form></details>')
-    body = f"""{flash(request)}{problem}<p class="muted small"><a href="/app">Overview</a></p>
-<h1 style="font-size:30px">{esc(src['name'])} <span class="pill {tone}" style="vertical-align:middle">{label}</span></h1>
+    body = f"""{flash(request)}{problem}<p class="muted small" style="margin:0 0 12px"><a href="/app">← Overview</a></p>
+<p class="eyebrow">{esc(sources.KINDS.get(src['kind'], src['kind']))}</p>
+<h1>{esc(src['name'])} <span class="pill {tone}" style="vertical-align:middle;font-size:12px">{label}</span></h1>
 <p class="note">Last read {when(src['last_ok_ts'], now)}. Last 24 hours: {t['requests']:,} requests, {t['s4xx']:,} 4xx,
 {t['s5xx']:,} 5xx, {t['errors']:,} errors.</p>
 {strip_svg(st, now)}
@@ -643,8 +631,8 @@ async def settings(request: Request, user: dict):
                         for k, (n, m) in pipeline.PROVIDERS.items())
     ai_hint = crypto.hint(crypto.unseal(user.get("ai_key")))
     tg_hint = crypto.hint(crypto.unseal(user.get("tg_token")))
-    body = f"""{flash(request)}<h1 style="font-size:28px">Settings</h1>
-<div class="cols" style="grid-template-columns:repeat(2,minmax(0,1fr))">
+    body = f"""{flash(request)}<p class="eyebrow">Settings</p><h1>Your keys. <em>Your alerts.</em></h1>
+<div class="cols" style="margin-top:26px">
 <section class="sheet"><h2>AI explanations</h2><p class="note">Your own key, used only to explain your errors (up to {pipeline.AI_DAILY_CAP} a day).
 Log text is scrubbed of tokens and passwords before it is sent.</p>
 <form class="stack" method="post">{csrf}<input type="hidden" name="what" value="ai">
@@ -653,7 +641,7 @@ Log text is scrubbed of tokens and passwords before it is sent.</p>
 <label>API key<input type="password" name="key" maxlength="300" autocomplete="off" placeholder="{esc(ai_hint or 'paste a key')}">
 <small>{esc(ai_hint or 'Not set.')} Leave empty to keep the saved key.</small></label>
 <label style="flex-direction:row;font-weight:400;gap:8px"><input type="checkbox" name="remove" value="1"> Remove the saved key</label>
-<div class="row"><button type="submit">Save AI settings</button></div></form></section>
+<div class="row"><button class="hot" type="submit">Save AI settings</button></div></form></section>
 <section class="sheet"><h2>Telegram alerts</h2><p class="note">Alerts come from your own bot. Create one with
 <a href="https://t.me/BotFather">@BotFather</a>, send it /start, then get your chat id from <a href="https://t.me/userinfobot">@userinfobot</a>.</p>
 <form class="stack" method="post">{csrf}<input type="hidden" name="what" value="telegram">
@@ -661,13 +649,13 @@ Log text is scrubbed of tokens and passwords before it is sent.</p>
 <small>{esc(tg_hint or 'Not set.')} Leave empty to keep the saved token.</small></label>
 <label>Chat id<input name="chat" value="{esc(user.get('tg_chat') or '')}" maxlength="40" placeholder="123456789"></label>
 <label style="flex-direction:row;font-weight:400;gap:8px"><input type="checkbox" name="remove" value="1"> Remove the saved token</label>
-<div class="row"><button type="submit">Save Telegram settings</button></div></form>
+<div class="row"><button class="hot" type="submit">Save Telegram settings</button></div></form>
 <form method="post" style="margin-top:12px">{csrf}<input type="hidden" name="what" value="test"><button class="quiet" type="submit">Send a test message</button></form></section>
 </div>
 <section><h2>Delete account</h2><p class="note">Deletes your account, sources, errors and saved keys. Type your email to confirm.</p>
 <form class="row" method="post">{csrf}<input type="hidden" name="what" value="delete_account">
 <input name="confirm" placeholder="{esc(user['email'])}" maxlength="254" autocomplete="off"><button class="danger" type="submit">Delete my account</button></form></section>"""
-    return page("Settings", body, user)
+    return page("Settings", body, user, active="/app/settings")
 
 
 # ---------------------------------------------------------------- ingest
@@ -705,8 +693,8 @@ async def healthz(request: Request):
 # ---------------------------------------------------------------- app
 
 SECURITY_HEADERS = {
-    "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; img-src data:; form-action 'self'; "
-                               "frame-ancestors 'none'; base-uri 'none'",
+    "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; "
+                               "img-src 'self' data:; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "same-origin",
     "X-Frame-Options": "DENY",
@@ -724,6 +712,7 @@ class SecurityHeaders:
         if scope["type"] != "http":
             return await self.app(scope, receive, send)
         private = scope["path"].startswith("/app")
+        static = scope["path"].startswith("/static/")
 
         async def send_with_headers(message):
             if message["type"] == "http.response.start":
@@ -733,6 +722,8 @@ class SecurityHeaders:
                         h[k] = v
                 if private:
                     h["Cache-Control"] = "no-store"
+                elif static:
+                    h["Cache-Control"] = "public, max-age=86400"
             await send(message)
         await self.app(scope, receive, send_with_headers)
 
@@ -762,6 +753,7 @@ def create_app(db_path: str | None = None, secret: str | None = None, run_worker
         Route("/app/errors/{eid:int}/explain", explain, methods=["POST"]),
         Route("/app/settings", settings, methods=["GET", "POST"]),
         Route("/ingest/{token:str}", ingest, methods=["GET", "HEAD", "POST"]),
+        Mount("/static", StaticFiles(directory=os.path.join(os.path.dirname(__file__), "static")), name="static"),
     ]
     app = Starlette(routes=routes, lifespan=lifespan, middleware=[Middleware(SecurityHeaders)])
     app.state.store = store

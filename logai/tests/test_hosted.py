@@ -244,3 +244,16 @@ def test_explain_uses_the_users_key_within_the_cap(app, monkeypatch):
     assert "hunter2" not in json.dumps(seen["body"])
     monkeypatch.setattr(pipeline, "AI_DAILY_CAP", 1)
     assert pipeline.explain_error(store, user, err, http=FakeHTTP(handler)) == ""
+
+
+def test_landing_page_static_files_and_csp(app):
+    c = TestClient(app)
+    r = c.get("/")
+    assert "One line that matters" in r.text and 'class="belt"' in r.text and "/static/landing.js" in r.text
+    assert r.text.count('class="card ') == r.text.count('class="code"') == 6
+    csp = r.headers["content-security-policy"]
+    assert "script-src 'self'" in csp and "font-src 'self'" in csp and "unsafe-eval" not in csp
+    for path in ("/static/theme.css", "/static/landing.css", "/static/landing.js", "/static/fonts/inter-var.woff2"):
+        s = c.get(path)
+        assert s.status_code == 200 and "max-age" in s.headers["cache-control"], path
+    assert c.get("/static/../web.py").status_code == 404
