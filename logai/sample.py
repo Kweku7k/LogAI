@@ -53,34 +53,38 @@ def record_logins(cfg, conn) -> list[dict]:
     return found
 
 
-def record_app_errors(cfg, conn, now: int) -> list[dict]:
-    """New ERROR/CRITICAL lines from JSON app logs (logai.handler) since the last sample. Returns
-    the errors whose fingerprint (app + exception type + location) had never been seen."""
+def ingest_errors(cfg, conn, app: str, records, now: int, alert: bool = True) -> list[dict]:
+    """Count ERROR/CRITICAL records (logai.handler JSON, or {"level", "msg"}) for one app. Returns the
+    errors whose fingerprint (app + exception type + location) had never been seen."""
     import hashlib
 
     from .collectors import apps
     clean = lambda t: redact.redact(t, mask_ips=bool(cfg.get("redaction.mask_ips_for_inbox", False)))  # noqa: E731
+    batch: dict[str, dict] = {}
+    for rec in records:
+        if not rec or str(rec.get("level", "")).upper() not in ("ERROR", "CRITICAL"):
+            continue
+        where = apps.location(rec)
+        kind = rec.get("exc_type") or aggregate.signature(str(rec.get("msg", "")))[:120]
+        fp = hashlib.sha256(f"{app}|{kind}|{where}".encode()).hexdigest()[:16]
+        e = batch.setdefault(fp, {"fingerprint": fp, "app": app, "ts": now, "count": 0, "alert": alert,
+                                  "message": clean(apps.error_message(rec))[:500], "location": where,
+                                  "traceback": clean(str(rec.get("traceback") or ""))[-3000:]})
+        e["count"] += 1
+    return [e for e in batch.values() if db.upsert_app_error(conn, e)]
+
+
+def record_app_errors(cfg, conn, now: int) -> list[dict]:
+    """New ERROR/CRITICAL lines from JSON app logs (logai.handler) since the last sample."""
+    from .collectors import apps
     new = []
     for name, spec in (cfg.get("apps") or {}).items():
         if spec.get("format") != "json" or not spec.get("path"):
             continue
         lines, state = logs.read_new(spec["path"], db.get_state(conn, f"app_json:{name}"))
         db.set_state(conn, f"app_json:{name}", state)
-        batch: dict[str, dict] = {}
-        for line in lines:
-            rec = apps.json_record(line)
-            if not rec or str(rec.get("level", "")).upper() not in ("ERROR", "CRITICAL"):
-                continue
-            where = apps.location(rec)
-            kind = rec.get("exc_type") or aggregate.signature(str(rec.get("msg", "")))[:120]
-            fp = hashlib.sha256(f"{name}|{kind}|{where}".encode()).hexdigest()[:16]
-            e = batch.setdefault(fp, {"fingerprint": fp, "app": name, "ts": now, "count": 0,
-                                      "message": clean(apps.error_message(rec))[:500], "location": where,
-                                      "traceback": clean(str(rec.get("traceback") or ""))[-3000:]})
-            e["count"] += 1
-        for e in batch.values():
-            if db.upsert_app_error(conn, e):
-                new.append(e)
+        new += ingest_errors(cfg, conn, name, (apps.json_record(line) for line in lines), now,
+                             alert=bool(spec.get("alert_new_errors", True)))
     return new
 
 
@@ -88,7 +92,7 @@ def error_conditions(cfg, new_errors: list[dict]) -> dict[str, str]:
     """One-shot alert the first time each distinct app error appears."""
     out = {}
     for e in new_errors:
-        if not (cfg.get(f"apps.{e['app']}") or {}).get("alert_new_errors", True):
+        if not e.get("alert", True):
             continue
         tail = "\n".join(e["traceback"].strip().splitlines()[-6:])
         times = f" ({e['count']}x in 5 min)" if e["count"] > 1 else ""
@@ -206,9 +210,20 @@ def main(argv=None) -> int:
     except Exception as exc:  # noqa: BLE001 - app error tracking is extra too
         print(f"app error tracking failed: {type(exc).__name__}: {exc}", file=sys.stderr)
         new_errors = []
+    from .platforms import render as render_platform
+    platform_active: dict[str, str] = {}
+    try:
+        rows, render_errors, failures = render_platform.sample(cfg, conn, row["ts"])
+        conn.commit()
+        new_errors += render_errors
+        platform_active = render_platform.conditions(cfg, rows, failures, conn)
+        for name, err in failures.items():
+            print(f"render {name}: {err}", file=sys.stderr)
+    except Exception as exc:  # noqa: BLE001 - a platform API must never stop the server sample
+        print(f"render sampling failed: {type(exc).__name__}: {exc}", file=sys.stderr)
     if cfg.get("alerts.enabled", True) and not args.no_alerts:
         active = (conditions(cfg, row, prev) | login_conditions(cfg, conn, found)
-                  | error_conditions(cfg, new_errors))
+                  | error_conditions(cfg, new_errors) | platform_active)
         for kind, key, msg in process_alerts(cfg, conn, active, row["ts"]):
             print(f"{kind}: {key}: {msg}")
         conn.commit()

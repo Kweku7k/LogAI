@@ -107,6 +107,26 @@ Repeats are counted but don't alert again. The dashboard lists them under "App e
 `list_app_errors`, and the daily report groups them with their tracebacks for the AI summary.
 Give the `monitor` user read access to the file (for example group `adm`, mode 640).
 
+## Apps on Render
+
+Not everything runs on a server you can SSH into. For apps on [Render](https://render.com), logAi
+reads the logs through Render's API on the same 5-minute timer, from the same server (or any
+machine) logAi runs on:
+
+```toml
+[render.services]
+api = "srv-abc123"          # the service id from the Render dashboard
+```
+
+Put `RENDER_API_KEY` (Render → Account Settings → API Keys) in the `.env` and check it with
+`python -m logai.platforms.render --check`. Per service, logAi records requests, 4xx and 5xx from
+Render's request logs and the app's error lines. It alerts on a 5xx spike
+(`status_5xx_per_sample`), on the first time each distinct error appears, and when the API keeps
+failing. The daily report gets a "Hosted services" section.
+
+On Render, call `install(None)` from `logai/handler.py` (JSON lines on stdout) so errors arrive
+with their exception type and `file:line`. Plain log lines at level error are counted by message.
+
 ## The dashboard
 
 It listens on `127.0.0.1:8787` only and has no login, so reach it through SSH:
@@ -191,6 +211,7 @@ option:
 | `[journal] units` | units that log to journald instead of a file |
 | `[ssl] domains` | certificates to check (public and, optionally, the origin on 127.0.0.1) |
 | `[thresholds]` | when to warn and when to alert |
+| `[render]` | Render services to read logs from, 5xx alert threshold |
 | `[ai]` | model, limits, `enabled = false` to turn the summary off |
 | `[redaction]` | IP masking and extra patterns |
 | `[dashboard]` | port, budget and quotas |
@@ -231,7 +252,8 @@ security issues privately as described in [SECURITY.md](SECURITY.md).
 - **Ask about an incident**: retrieve the log lines around an error (RAG over past logs) so the
   AI explains what failed with the full context, and answer follow-up questions.
 - **More channels**: Telegram and Slack alongside email for alerts and the daily report.
-- **More collectors**: PostgreSQL, Docker, gunicorn.
+- **More collectors**: PostgreSQL, Docker, gunicorn; Railway and Fly.io next to Render, and Vercel
+  through log drains.
 
 ## Community
 

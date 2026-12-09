@@ -92,10 +92,30 @@ def test_sampler_alerts_once_per_new_error(tmp_path):
     assert conn.execute("SELECT count FROM app_errors").fetchone()[0] == 2
 
 
-def test_alert_new_errors_can_be_turned_off():
-    cfg = Config(data={"apps": {"shop": {"format": "json", "alert_new_errors": False}}})
-    e = {"app": "shop", "fingerprint": "f", "count": 1, "message": "x", "location": "", "traceback": ""}
-    assert sample.error_conditions(cfg, [e]) == {}
+def test_alert_new_errors_can_be_turned_off(tmp_path):
+    proj, mod = _project(tmp_path)
+    out = tmp_path / "app.jsonl"
+    out.write_text("")
+    cfg = Config(data={"apps": {"shop": {"path": str(out), "format": "json", "alert_new_errors": False}}})
+    conn = db.connect(str(tmp_path / "m.db"))
+    sample.record_app_errors(cfg, conn, 1000)
+    _log_error(proj, mod, out)
+    new = sample.record_app_errors(cfg, conn, 1300)
+    assert len(new) == 1 and sample.error_conditions(cfg, new) == {}
+
+
+def test_stream_handler_writes_json_to_stdout(tmp_path, capsys):
+    log = logging.getLogger("test.stream")
+    log.propagate = False
+    h = handler.install(None, root=str(tmp_path), catch_uncaught=False)
+    logging.getLogger().removeHandler(h)
+    log.addHandler(h)
+    try:
+        log.error("payment failed")
+    finally:
+        log.removeHandler(h)
+    rec = json.loads(capsys.readouterr().out.strip())
+    assert rec["level"] == "ERROR" and rec["msg"] == "payment failed"
 
 
 def test_install_logs_uncaught_exceptions(tmp_path, monkeypatch):

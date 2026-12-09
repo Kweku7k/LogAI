@@ -79,6 +79,12 @@ def seed(root: Path, now: int) -> Config:
          "TimeoutError: payment provider did not answer in 10s (at shop/payments.py:88 in verify)",
          "shop/payments.py:88 in verify", ""),
     ])
+    for i in range(288):
+        ts = now - (287 - i) * 300
+        conn.execute("INSERT INTO platform_samples(ts, platform, service, ok, requests, status_4xx, status_5xx, "
+                     "errors, detail) VALUES(?,?,?,?,?,?,?,?,?)",
+                     (ts, "render", "marketing-site", 1, 60 + rnd.randint(0, 40), rnd.randint(0, 4),
+                      3 if i == 150 else 0, 1 if i in (150, 151) else 0, "{}"))
     month_start = int(datetime.fromtimestamp(now, timezone.utc).replace(day=1, hour=0, minute=0, second=0).timestamp())
     for d in range(max(1, (now - month_start) // 86400 + 1)):
         ts = month_start + d * 86400 + 7 * 3600

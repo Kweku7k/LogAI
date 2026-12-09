@@ -78,6 +78,17 @@ send_recovery = true
 # "all", or "off".
 ssh_login = "new_ip"
 
+[render]
+# Apps on Render (no server to read logs on): logAi pulls their logs through Render's API every
+# 5 minutes. Needs RENDER_API_KEY in the .env. Check with: python -m logai.platforms.render --check
+# owner_id = "tea-..."                  # only if the key sees more than one workspace
+alert_new_errors = true                # alert the first time each distinct error appears
+status_5xx_per_sample = 25             # alert when one 5-minute window has this many 5xx
+
+[render.services]
+# name = "srv-..." (the service id from the Render dashboard)
+# api = "srv-abc123"
+
 [ai]
 enabled = true
 # Any OpenRouter model id. Cheap + capable is fine for this.

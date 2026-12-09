@@ -94,10 +94,21 @@ class LogAIHandler(logging.handlers.WatchedFileHandler):
         self.setFormatter(JSONFormatter(root))
 
 
-def install(path: str, level: int = logging.WARNING, root: str | None = None,
-            catch_uncaught: bool = True) -> LogAIHandler:
-    """Add a LogAIHandler to the root logger and, optionally, log uncaught exceptions through it."""
-    handler = LogAIHandler(path, level, root)
+class LogAIStreamHandler(logging.StreamHandler):
+    """The same JSON lines on stdout: for platforms that collect your app's output (Render,
+    Railway, Heroku...), where logAi reads them back through the platform's log API."""
+
+    def __init__(self, level: int = logging.WARNING, root: str | None = None, stream=None):
+        super().__init__(stream or sys.stdout)
+        self.setLevel(level)
+        self.setFormatter(JSONFormatter(root))
+
+
+def install(path: str | None = None, level: int = logging.WARNING, root: str | None = None,
+            catch_uncaught: bool = True) -> logging.Handler:
+    """Add a LogAIHandler for `path` (or a LogAIStreamHandler on stdout when `path` is None or "-")
+    to the root logger and, optionally, log uncaught exceptions through it."""
+    handler = LogAIStreamHandler(level, root) if path in (None, "-") else LogAIHandler(path, level, root)
     logging.getLogger().addHandler(handler)
     if catch_uncaught:
         previous = sys.excepthook
