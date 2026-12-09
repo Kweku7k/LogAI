@@ -11,8 +11,8 @@ import os
 import sys
 import time
 
-from . import config, db, logs, mailer, redact, render
-from .collectors import auth, nginx, services
+from . import config, db, logs, notify, redact
+from .collectors import attacks, auth, nginx, services
 
 
 def take_sample(cfg, conn) -> dict:
@@ -50,6 +50,19 @@ def record_logins(cfg, conn) -> list[dict]:
     tz = ZoneInfo(cfg.get("timezone", "UTC"))
     found = auth.events(lines, tz, datetime.now(timezone.utc).year, redact.redact)
     db.insert_logins(conn, found)
+    return found
+
+
+def record_attacks(cfg, conn, now: int) -> list[dict]:
+    """Read access.log lines added since the last sample; store IPs that crossed a threshold."""
+    path = cfg.get("logs.nginx_access")
+    if not path or not cfg.get("attacks.enabled", True):
+        return []
+    lines, state = logs.read_new(path, db.get_state(conn, "attacks_access"))
+    db.set_state(conn, "attacks_access", state)
+    clean = lambda t: redact.redact(t, mask_ips=bool(cfg.get("redaction.mask_ips_for_inbox", False)))  # noqa: E731
+    found = attacks.detect(cfg, lines, clean)
+    db.insert_attacks(conn, now, found)
     return found
 
 
@@ -93,8 +106,8 @@ def conditions(cfg, row: dict, prev: dict | None) -> dict[str, str]:
 
 def process_alerts(cfg, conn, active: dict[str, str], now: int, send=None) -> list[tuple[str, str, str]]:
     """Returns the list of (kind, key, message) that were sent. `send` is injectable for tests."""
-    send = send or (lambda subj, body: mailer.send(cfg, subj, render.simple_html(subj, body),
-                                                   purpose="resolved" if subj.startswith("[RESOLVED]") else "alert"))
+    send = send or (lambda subj, body: notify.alert(cfg, subj, body,
+                                                    purpose="resolved" if subj.startswith("[RESOLVED]") else "alert"))
     cooldown = int(cfg.get("alerts.cooldown_minutes", 60)) * 60
     host = cfg.server_name
     sent = []
@@ -127,7 +140,7 @@ def process_alerts(cfg, conn, active: dict[str, str], now: int, send=None) -> li
     for key, rec in known.items():
         if rec["active"] and key not in active:
             conn.execute("UPDATE alerts SET active=0 WHERE key=?", (key,))
-            if cfg.get("alerts.send_recovery", True) and not key.startswith(("restart:", "login:")):
+            if cfg.get("alerts.send_recovery", True) and not key.startswith(("restart:", "login:", "attack:")):
                 subj = f"[RESOLVED] {host}: {rec['detail']}"
                 try:
                     send(subj, f"Cleared at {time.strftime('%H:%M', time.localtime(now))}.")
@@ -156,11 +169,27 @@ def main(argv=None) -> int:
     except Exception as exc:  # noqa: BLE001 - logins are extra; never lose the sample or alerts
         print(f"login tracking failed: {type(exc).__name__}: {exc}", file=sys.stderr)
         found = []
+    try:
+        hits = record_attacks(cfg, conn, row["ts"])
+        conn.commit()
+    except Exception as exc:  # noqa: BLE001 - the attack watch is extra too
+        print(f"attack watch failed: {type(exc).__name__}: {exc}", file=sys.stderr)
+        hits = []
     if cfg.get("alerts.enabled", True) and not args.no_alerts:
-        active = conditions(cfg, row, prev) | login_conditions(cfg, conn, found)
+        active = (conditions(cfg, row, prev) | login_conditions(cfg, conn, found)
+                  | attacks.alert_conditions(cfg, hits))
         for kind, key, msg in process_alerts(cfg, conn, active, row["ts"]):
             print(f"{kind}: {key}: {msg}")
         conn.commit()
+        try:
+            from . import actions
+            if actions.enabled(cfg):
+                for kind, target, reason in actions.proposals_from(cfg, hits, active):
+                    aid = actions.propose(cfg, conn, kind, target, reason, row["ts"])
+                    if aid:
+                        print(f"proposed action {aid}: {kind} {target}")
+        except Exception as exc:  # noqa: BLE001 - proposals are extra; alerts already went out
+            print(f"action proposals failed: {type(exc).__name__}: {exc}", file=sys.stderr)
     conn.close()
     return 0
 

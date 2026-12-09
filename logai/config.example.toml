@@ -71,6 +71,45 @@ send_recovery = true
 # "all", or "off".
 ssh_login = "new_ip"
 
+[attacks]
+# Attack watch on the nginx access log: vulnerability scanners (/.env, /wp-login.php ...), injection
+# attempts, attack tools (sqlmap, nikto ...), 404 crawlers and floods, counted per IP every 5 min.
+enabled = true
+# Which kinds send an alert: "tool", "inject", "probe", "notfound", "throttled". Every public
+# server is scanned all day, so probes and crawlers only go to the dashboard and daily report.
+alert_kinds = ["tool", "inject"]
+# Never counted: your office, uptime checkers, your own scanner. IPs or CIDR ranges.
+trusted_ips = []
+
+[attacks.thresholds]
+# Requests from one IP in one 5-minute sample before it's flagged.
+tool = 2
+inject = 3
+probe = 4
+notfound = 40
+throttled = 30
+
+[telegram]
+# Used when TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID are set in the .env. Alerts go to every
+# configured channel (email, Telegram); an alert counts as sent if any channel delivered it.
+enabled = true
+daily_report = true                    # also post a short version of the daily report
+mask_ips = false                       # mask IPs as a.b.c.x in Telegram messages
+
+[actions]
+# Approval-gated actions: logAi proposes a fix in Telegram (block an attacking IP, restart a failed
+# service) and runs it only after an approver taps Approve. Needs Telegram (TELEGRAM_BOT_TOKEN,
+# TELEGRAM_CHAT_ID) and the installer's logai-bot / logai-act units. Off by default.
+enabled = false
+# Telegram user ids allowed to approve (numbers; get yours from @userinfobot). Required.
+approvers = []
+block_kinds = ["tool", "inject", "probe"]   # attack-watch hits that propose blocking the IP
+block_hours = 24                       # blocks expire by themselves (nftables set timeout)
+restart_failed_services = true         # propose a restart when a watched service is down
+expire_minutes = 60                    # proposals nobody answered are dropped
+# Never proposed or run as a block, on top of [attacks] trusted_ips. IPs or CIDR ranges.
+never_block = []
+
 [ai]
 enabled = true
 # Any OpenRouter model id. Cheap + capable is fine for this.

@@ -1,0 +1,9 @@
+[Unit]
+Description=Run approved logAi actions when one is queued
+
+[Path]
+DirectoryNotEmpty=/var/lib/logai/act/queue
+MakeDirectory=no
+
+[Install]
+WantedBy=multi-user.target

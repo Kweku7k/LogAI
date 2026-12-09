@@ -1,7 +1,7 @@
 # logAi
 
 **Server monitoring that reads your logs for you.** logAi watches one Linux server: it samples
-it every 5 minutes, emails you the moment something breaks, and every morning sends a report
+it every 5 minutes, emails you (or messages you on Telegram) the moment something breaks, and every morning sends a report
 whose first paragraph an AI wrote from your metrics and logs. A local dashboard shows what's
 being watched, what's wrong, and exactly what the AI and email have cost.
 
@@ -21,6 +21,9 @@ No agent fleet, no SaaS, no database server: a Python package, two systemd timer
   5xx count. Emails an `[ALERT]` the moment a critical condition starts (a service down or
   restarted, disk ≥ 90%, RAM nearly gone, a 5xx spike), repeats at most hourly while it lasts,
   and sends `[RESOLVED]` when it clears.
+- **Attack watch**: every 5 minutes, reads new nginx access log lines for vulnerability scanners
+  (`/.env`, `/wp-login.php`, `/phpmyadmin`…), injection attempts, attack tools (sqlmap, nikto,
+  nuclei…), 404 crawlers and floods, and flags the IPs behind them.
 - **Every morning**: reads the last 24 hours of samples and logs (uwsgi and Celery app logs,
   journald units, nginx, SSH/sudo, fail2ban, TLS expiry), sets the status from fixed thresholds
   (`[OK]` / `[WARN]` / `[CRIT]`), asks an AI model for a short summary of the **redacted**
@@ -79,6 +82,76 @@ key for the AI summary. Tested on Ubuntu 24.04.
    server has none. Re-running it upgrades in place.
 4. **Check it**: `sudo systemctl start logai-report.service` sends a report right away.
 
+## Telegram
+
+Alerts, recoveries and a short version of the daily report can also go to a Telegram chat,
+alongside email or instead of it.
+
+1. Create a bot with [@BotFather](https://t.me/BotFather) and copy its token.
+2. Message the bot, or add it to your team's group and post something there.
+3. Put `TELEGRAM_BOT_TOKEN` in the `.env`, then find the chat id and check it works:
+
+   ```sh
+   cd /opt/logai && sudo -u monitor venv/bin/python -m logai.telegram --chat-id
+   # put the id in TELEGRAM_CHAT_ID, then:
+   sudo -u monitor venv/bin/python -m logai.telegram --test
+   ```
+
+Every alert goes to every configured channel and counts as sent if any of them delivered it, so
+a Resend outage doesn't silence Telegram. Messages are redacted like the emails. `[telegram]` in
+the config turns the daily report message off (`daily_report = false`) or masks IPs.
+
+## Attack watch
+
+Every public server is probed all day. logAi sorts each request in the nginx access log into one
+kind and counts them per IP every 5 minutes:
+
+| Kind | What it means | Flagged at (per 5 min) |
+|---|---|---|
+| `tool` | the User-Agent is an attack tool (sqlmap, nikto, nuclei, zgrab…) | 2 |
+| `inject` | SQL injection, script or path traversal in the address | 3 |
+| `probe` | a refused request for a file your app doesn't have (`/.env`, `/wp-login.php`, `/.git/config`…) | 4 |
+| `notfound` | a burst of 404s: crawling for hidden pages | 40 |
+| `throttled` | a burst of 429s: a flood your rate limits are holding | 30 |
+
+Flagged IPs show on the dashboard, in `list_attacks` over MCP, and in the daily report's
+"Attacks" section with the worst offenders. `tool` and `inject` also send an alert (change it with
+`[attacks] alert_kinds`); scanners and crawlers don't, or you'd be alerted all day.
+
+The daily report also warns when a sensitive file (`/.env`, `/.git/config`, `*.sql` dumps…)
+was answered with a 2xx. If your app returns its home page for every unknown path, those
+responses are ignored (same size as `/`). Your own addresses (private ranges, `[attacks]
+trusted_ips`) are never counted. Neither are Cloudflare edge IPs: without `real_ip_header`
+nginx can't see who the visitor really is.
+
+## Actions you approve in Telegram
+
+With `[actions] enabled = true`, logAi doesn't only tell you what's wrong: it proposes the fix in
+your Telegram chat with **Approve** / **Reject** buttons, and runs it only after an approver taps
+Approve. There are three actions, and nothing else can run:
+
+| Action | Proposed when | What runs |
+|---|---|---|
+| Block IP | an IP is flagged by the attack watch (`block_kinds`) | drop its traffic for `block_hours` (nftables set with a timeout; works for Docker-published ports too) |
+| Unblock IP | (by hand) | remove it from the set |
+| Restart service | a unit in `[services] names` is down | `systemctl restart <unit>` |
+
+How it stays safe:
+
+- Only Telegram user ids in `approvers` can decide, and only in your `TELEGRAM_CHAT_ID`. Proposals
+  expire after `expire_minutes`.
+- `logai-bot.service` (user `monitor`, no privileges) records the decision and queues the action.
+  `logai-act.service` (root, started by `logai-act.path` when something is queued) checks it again
+  against the root-owned config before running it. It refuses private addresses,
+  `trusted_ips` / `never_block`, and any IP that logged in over SSH in the last 30 days (from
+  `who` and `last`, so you can't lock yourself out), and only restarts listed units.
+- The AI never writes a command. Actions are a fixed list with validated arguments, and the
+  result is posted back to the chat and shown on the dashboard.
+
+Turn it on with `enabled = true` and your Telegram user id (from @userinfobot) in `approvers`,
+then re-run the installer. Use a bot of its own for logAi: the bot long-polls Telegram, which
+doesn't work for a bot that has a webhook set elsewhere.
+
 ## The dashboard
 
 It listens on `127.0.0.1:8787` only and has no login, so reach it through SSH:
@@ -98,8 +171,8 @@ spend as progress bars.
 
 ## MCP: check alarms from an AI assistant
 
-`python -m logai.mcp_server` exposes six read-only tools: `get_status`, `list_alerts`,
-`recent_logins`, `get_latest_report`, `get_metrics` and `get_spend`. What they return is
+`python -m logai.mcp_server` exposes seven read-only tools: `get_status`, `list_alerts`,
+`recent_logins`, `list_attacks`, `get_latest_report`, `get_metrics` and `get_spend`. What they return is
 redacted like the email, with IPs masked (`[mcp] mask_ips`).
 
 **Over SSH (nothing to open up).** Any client that can run a command, as a user with sudo
@@ -163,6 +236,9 @@ option:
 | `[journal] units` | units that log to journald instead of a file |
 | `[ssl] domains` | certificates to check (public and, optionally, the origin on 127.0.0.1) |
 | `[thresholds]` | when to warn and when to alert |
+| `[attacks]` | attack watch on/off, which kinds alert, thresholds, trusted IPs |
+| `[telegram]` | daily report message on/off, IP masking (secrets in the `.env`) |
+| `[actions]` | approval-gated actions: on/off, approvers, what to propose, block length |
 | `[ai]` | model, limits, `enabled = false` to turn the summary off |
 | `[redaction]` | IP masking and extra patterns |
 | `[dashboard]` | port, budget and quotas |
@@ -204,7 +280,7 @@ security issues privately as described in [SECURITY.md](SECURITY.md).
   lands in log files.
 - **Ask about an incident**: retrieve the log lines around an error (RAG over past logs) so the
   AI explains what failed with the full context, and answer follow-up questions.
-- **More channels**: Telegram and Slack alongside email for alerts and the daily report.
+- **More channels**: Slack alongside email and Telegram.
 - **More collectors**: PostgreSQL, Docker, gunicorn.
 
 ## Community

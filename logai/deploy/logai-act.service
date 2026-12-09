@@ -1,0 +1,17 @@
+[Unit]
+Description=logAi: run approved actions (root; allowlisted, re-checked, see logai/actions.py)
+
+[Service]
+Type=oneshot
+User=root
+Environment=LOGAI_CONFIG=/etc/logai/config.toml LOGAI_ENV=/etc/logai/.env PYTHONDONTWRITEBYTECODE=1
+WorkingDirectory=/opt/logai
+ExecStart=/opt/logai/venv/bin/python -E -s -B -m logai.actions
+TimeoutStartSec=120
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+# Never opens the database; writes only result files.
+ReadWritePaths=/var/lib/logai/act
