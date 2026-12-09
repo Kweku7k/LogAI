@@ -71,7 +71,8 @@ def report_list(cfg, limit: int = 14) -> list[str]:
 def spend(conn, now: float) -> dict:
     out = {"ai_month": 0.0, "ai_calls_month": 0, "ai_unpriced_month": 0, "tokens_in_month": 0, "tokens_out_month": 0,
            "ai_total": 0.0, "emails_month": 0, "emails_today": 0, "email_failures_month": 0,
-           "emails_by_purpose": {}, "daily": [{"ai": 0.0, "emails": 0}] * 30, "ai_projected": 0.0}
+           "emails_by_purpose": {}, "telegram_month": 0, "telegram_failures_month": 0,
+           "daily": [{"ai": 0.0, "emails": 0}] * 30, "ai_projected": 0.0}
     if conn is None:
         return out
     month, today = _month_start(now), _day_start(now)
@@ -92,13 +93,18 @@ def spend(conn, now: float) -> dict:
                 out["emails_by_purpose"][key] = out["emails_by_purpose"].get(key, 0) + 1
             else:
                 out["email_failures_month"] += 1
+        elif r["kind"] == "telegram" and r["ts"] >= month:
+            if r["ok"]:
+                out["telegram_month"] += 1
+            else:
+                out["telegram_failures_month"] += 1
     days = {}
     for r in conn.execute("SELECT ts, kind, cost_usd FROM usage WHERE ts >= ?", (today - 29 * 86400,)):
         day = (r["ts"] - today) // 86400 + 29
         cell = days.setdefault(day, {"ai": 0.0, "emails": 0})
         if r["kind"] == "ai":
             cell["ai"] += r["cost_usd"] or 0
-        else:
+        elif r["kind"] == "email":
             cell["emails"] += 1
     out["daily"] = [days.get(i, {"ai": 0.0, "emails": 0}) for i in range(30)]
     # Straight-line projection of this month's AI spend.
@@ -268,6 +274,12 @@ def render(data: dict) -> str:
     ai_meter = meter(sp["ai_month"], budget, f"{_usd(sp['ai_month'])} of {_usd(budget)} monthly budget") if budget else ""
     email_meter = meter(sp["emails_month"], mq, f"{sp['emails_month']:,} of {mq:,} emails this month")
     day_meter = meter(sp["emails_today"], dq, f"{sp['emails_today']} of {dq} emails today")
+    telegram_html = ""
+    if sp["telegram_month"] or sp["telegram_failures_month"]:
+        failed = (f' · <b class="crit-text">{sp["telegram_failures_month"]} failed</b>'
+                  if sp["telegram_failures_month"] else "")
+        telegram_html = (f'<h3>Telegram</h3><p><span class="big">{sp["telegram_month"]:,}</span> '
+                         f'messages this month (free){failed}</p>')
     by_purpose = ", ".join(f"{esc(k)} {v}" for k, v in sorted(sp["emails_by_purpose"].items())) or "none yet"
     unpriced = (f'<p class="muted small">{sp["ai_unpriced_month"]} call(s) came back without a price.</p>'
                 if sp["ai_unpriced_month"] else "")
@@ -330,6 +342,7 @@ def render(data: dict) -> str:
 <p><span class="big">{sp["emails_month"]:,}</span> sent this month · {by_purpose}{f' · <b class="crit-text">{sp["email_failures_month"]} failed</b>' if sp["email_failures_month"] else ''}</p>
 {email_meter}{day_meter}
 {bars(sp["daily"], "emails", lambda v: f"{v} emails")}
+{telegram_html}
 </section>
 <section><h2>What's monitored</h2>
 <h3>Services ({len(cfg.get("services.names", []))})</h3><table>{svc_rows or '<tr><td class="muted">None configured.</td></tr>'}</table>

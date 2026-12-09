@@ -11,7 +11,7 @@ import os
 import sys
 import time
 
-from . import config, db, logs, mailer, redact, render
+from . import config, db, logs, notify, redact
 from .collectors import auth, nginx, services
 
 
@@ -93,8 +93,8 @@ def conditions(cfg, row: dict, prev: dict | None) -> dict[str, str]:
 
 def process_alerts(cfg, conn, active: dict[str, str], now: int, send=None) -> list[tuple[str, str, str]]:
     """Returns the list of (kind, key, message) that were sent. `send` is injectable for tests."""
-    send = send or (lambda subj, body: mailer.send(cfg, subj, render.simple_html(subj, body),
-                                                   purpose="resolved" if subj.startswith("[RESOLVED]") else "alert"))
+    send = send or (lambda subj, body: notify.alert(cfg, subj, body,
+                                                    purpose="resolved" if subj.startswith("[RESOLVED]") else "alert"))
     cooldown = int(cfg.get("alerts.cooldown_minutes", 60)) * 60
     host = cfg.server_name
     sent = []
