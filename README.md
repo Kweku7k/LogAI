@@ -1,7 +1,7 @@
 # logAi
 
 **Server monitoring that reads your logs for you.** logAi watches one Linux server: it samples
-it every 5 minutes, emails you the moment something breaks, and every morning sends a report
+it every 5 minutes, emails you (or messages you on Telegram) the moment something breaks, and every morning sends a report
 whose first paragraph an AI wrote from your metrics and logs. A local dashboard shows what's
 being watched, what's wrong, and exactly what the AI and email have cost.
 
@@ -78,6 +78,25 @@ key for the AI summary. Tested on Ubuntu 24.04.
    `logai-report.timer` and `logai-dashboard.service`. `--swap` adds a 2 GB swapfile if the
    server has none. Re-running it upgrades in place.
 4. **Check it**: `sudo systemctl start logai-report.service` sends a report right away.
+
+## Telegram
+
+Alerts, recoveries and a short version of the daily report can also go to a Telegram chat,
+alongside email or instead of it.
+
+1. Create a bot with [@BotFather](https://t.me/BotFather) and copy its token.
+2. Message the bot, or add it to your team's group and post something there.
+3. Put `TELEGRAM_BOT_TOKEN` in the `.env`, then find the chat id and check it works:
+
+   ```sh
+   cd /opt/logai && sudo -u monitor venv/bin/python -m logai.telegram --chat-id
+   # put the id in TELEGRAM_CHAT_ID, then:
+   sudo -u monitor venv/bin/python -m logai.telegram --test
+   ```
+
+Every alert goes to every configured channel and counts as sent if any of them delivered it, so
+a Resend outage doesn't silence Telegram. Messages are redacted like the emails. `[telegram]` in
+the config turns the daily report message off (`daily_report = false`) or masks IPs.
 
 ## The dashboard
 
@@ -163,6 +182,7 @@ option:
 | `[journal] units` | units that log to journald instead of a file |
 | `[ssl] domains` | certificates to check (public and, optionally, the origin on 127.0.0.1) |
 | `[thresholds]` | when to warn and when to alert |
+| `[telegram]` | daily report message on/off, IP masking (secrets in the `.env`) |
 | `[ai]` | model, limits, `enabled = false` to turn the summary off |
 | `[redaction]` | IP masking and extra patterns |
 | `[dashboard]` | port, budget and quotas |
@@ -204,7 +224,7 @@ security issues privately as described in [SECURITY.md](SECURITY.md).
   lands in log files.
 - **Ask about an incident**: retrieve the log lines around an error (RAG over past logs) so the
   AI explains what failed with the full context, and answer follow-up questions.
-- **More channels**: Telegram and Slack alongside email for alerts and the daily report.
+- **More channels**: Slack alongside email and Telegram.
 - **More collectors**: PostgreSQL, Docker, gunicorn.
 
 ## Community

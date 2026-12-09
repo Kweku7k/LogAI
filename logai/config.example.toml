@@ -71,6 +71,13 @@ send_recovery = true
 # "all", or "off".
 ssh_login = "new_ip"
 
+[telegram]
+# Used when TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID are set in the .env. Alerts go to every
+# configured channel (email, Telegram); an alert counts as sent if any channel delivered it.
+enabled = true
+daily_report = true                    # also post a short version of the daily report
+mask_ips = false                       # mask IPs as a.b.c.x in Telegram messages
+
 [ai]
 enabled = true
 # Any OpenRouter model id. Cheap + capable is fine for this.

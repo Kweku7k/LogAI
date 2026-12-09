@@ -14,7 +14,7 @@ import traceback
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import config, db, mailer, redact, render, report, severity, summarize
+from . import config, db, mailer, notify, redact, render, report, severity, summarize, telegram
 from .collectors import apps, auth, fail2ban, journal, nginx, services, ssl, system
 from .context import Context, utcnow
 
@@ -111,8 +111,21 @@ def run(args) -> int:
 
     if args.dry_run:
         return 0
-    msg_id = mailer.send(cfg, subject, html, files)
-    print(f"sent via Resend id={msg_id}")
+    chans = notify.channels(cfg)
+    if not chans:
+        raise RuntimeError("No report channel configured: set RESEND_API_KEY, MAIL_FROM and MAIL_TO, "
+                           "or TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID, in the monitor .env")
+    if "email" in chans:
+        msg_id = mailer.send(cfg, subject, html, files)
+        print(f"sent via Resend id={msg_id}")
+    if "telegram" in chans and cfg.get("telegram.daily_report", True):
+        try:
+            telegram.send(cfg, telegram.report_text(cfg, subject, r["findings"], ai_md), purpose="report")
+            print("sent via Telegram")
+        except Exception as exc:  # noqa: BLE001 - the email already went; only fail if Telegram was the only channel
+            if "email" not in chans:
+                raise
+            print(f"Telegram report failed: {exc}", file=sys.stderr)
     prune(cfg, now)
     mailer.ping(cfg, ok=True, body=subject)
     return 0
@@ -140,8 +153,7 @@ def main(argv=None) -> int:
         try:
             cfg = config.load(args.config, args.env)
             subj = f"[FAIL] {cfg.server_name} daily report failed: {type(exc).__name__}"
-            mailer.send(cfg, subj, render.simple_html(subj, f"The daily report crashed.\n\n```\n{tb[-4000:]}\n```"),
-                        purpose="failure")
+            notify.alert(cfg, subj, f"The daily report crashed.\n\n```\n{tb[-4000:]}\n```", purpose="failure")
             mailer.ping(cfg, ok=False, body=tb)
         except Exception as exc2:  # noqa: BLE001
             print(f"failure email also failed: {exc2}", file=sys.stderr)
