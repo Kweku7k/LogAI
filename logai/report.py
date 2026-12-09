@@ -90,6 +90,22 @@ def build(r: dict) -> str:
                 L += [f"**{g['count']}×** `{_esc(g['sample'][:200])}` (last {g['last_seen'][11:19]})", ""]
                 L += _code(g.get("traceback_tail", "")[-800:])
 
+    pf = r.get("platforms") or {}
+    if pf:
+        L += ["## Hosted services", ""]
+        L += _table(["Service", "Platform", "Requests", "4xx", "5xx", "Errors", "API failures"], [
+            [n, v.get("platform"), v.get("requests", "-"), v.get("status_4xx", "-"), v.get("status_5xx", "-"),
+             "no data" if v.get("missing") else v.get("errors", 0), v.get("failed_samples", 0)]
+            for n, v in pf.items()])
+        for n, v in pf.items():
+            if v.get("top_5xx"):
+                L += [f"### {n}: 5xx by path", ""] + _table(["Count", "Request"],
+                                                            [[x["count"], x["key"]] for x in v["top_5xx"]])
+            if v.get("error_groups"):
+                L += [f"### {n}: errors", ""] + _table(["Count", "Error", "Where", "New"], [
+                    [g["count"], g["message"][:300], g["location"] or "-", "yes" if g["new"] else ""]
+                    for g in v["error_groups"]])
+
     jr = r.get("journal") or {}
     if jr:
         L += ["## journald units (warning and above)", ""]

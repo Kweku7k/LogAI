@@ -15,7 +15,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from . import config, db, mailer, notify, redact, render, report, severity, summarize, telegram
-from .collectors import apps, attacks, auth, fail2ban, journal, nginx, services, ssl, system
+from .collectors import apps, attacks, auth, fail2ban, journal, nginx, platforms, services, ssl, system
 from .context import Context, utcnow
 
 
@@ -31,6 +31,7 @@ def collect_all(ctx: Context, samples: list[dict]) -> dict:
         ("auth", lambda: auth.collect(ctx)),
         ("fail2ban", lambda: fail2ban.collect(ctx)),
         ("ssl", lambda: ssl.collect(ctx)),
+        ("platforms", lambda: platforms.collect(ctx)),
     ]
     for name, fn in steps:
         try:

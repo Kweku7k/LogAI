@@ -39,7 +39,7 @@ def test_tools_listed_and_called_over_mcp(cfg):
         tools = await srv.list_tools()
         names = {t.name for t in tools}
         assert names == {"get_status", "list_alerts", "recent_logins", "get_latest_report", "get_metrics", "get_spend",
-                         "list_attacks"}
+                         "list_attacks", "list_app_errors"}
         assert all(t.annotations.read_only_hint for t in tools)
         res = await srv.call_tool("recent_logins", {"hours": 48})
         assert "deploy" in json.dumps(res, default=str)

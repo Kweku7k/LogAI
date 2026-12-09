@@ -19,7 +19,9 @@ keep_reports = 14     # report folders kept on disk
 names = ["nginx", "ssh"]
 # names = ["nginx", "ssh", "redis-server", "postgresql", "myapp", "celery-worker"]
 
-# App log files (uwsgi `logto` and Celery --logfile). format: "uwsgi" or "celery".
+# App log files (uwsgi `logto` and Celery --logfile). format: "uwsgi" or "celery", or "json" for a
+# file written by logai.handler (Python apps: errors with the file and line they came from; the
+# first time each distinct error appears you get an alert, unless alert_new_errors = false).
 # Add one table per app, e.g.:
 #
 # [apps.myapp]
@@ -29,6 +31,11 @@ names = ["nginx", "ssh"]
 # [apps.celery-worker]
 # path = "/var/log/celery/worker.log"
 # format = "celery"
+#
+# [apps.shop]
+# path = "/var/log/shop/logai.jsonl"
+# format = "json"
+# alert_new_errors = true
 [apps]
 
 [journal]
@@ -109,6 +116,17 @@ restart_failed_services = true         # propose a restart when a watched servic
 expire_minutes = 60                    # proposals nobody answered are dropped
 # Never proposed or run as a block, on top of [attacks] trusted_ips. IPs or CIDR ranges.
 never_block = []
+
+[render]
+# Apps on Render (no server to read logs on): logAi pulls their logs through Render's API every
+# 5 minutes. Needs RENDER_API_KEY in the .env. Check with: python -m logai.platforms.render --check
+# owner_id = "tea-..."                  # only if the key sees more than one workspace
+alert_new_errors = true                # alert the first time each distinct error appears
+status_5xx_per_sample = 25             # alert when one 5-minute window has this many 5xx
+
+[render.services]
+# name = "srv-..." (the service id from the Render dashboard)
+# api = "srv-abc123"
 
 [ai]
 enabled = true

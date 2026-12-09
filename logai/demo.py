@@ -28,7 +28,8 @@ def seed(root: Path, now: int) -> Config:
         "db_path": str(root / "monitor.db"), "reports_dir": str(root / "reports"),
         "services": {"names": SERVICES},
         "apps": {"web": {"path": "/var/log/web.log", "format": "uwsgi"},
-                 "worker": {"path": "/var/log/celery/worker.log", "format": "celery"}},
+                 "worker": {"path": "/var/log/celery/worker.log", "format": "celery"},
+                 "shop": {"path": "/var/log/shop/logai.jsonl", "format": "json"}},
         "journal": {"units": ["search-api"]},
         "ssl": {"domains": ["example.com", "api.example.com"], "warn_days": 14, "critical_days": 3},
         "thresholds": {"disk_critical_pct": 90, "ram_available_critical_mb": 150, "nginx_5xx_per_sample": 25},
@@ -86,6 +87,20 @@ def seed(root: Path, now: int) -> Config:
         (now - 4 * 60, "restart_service", "worker", "worker.service is failed (failed)", "pending",
          None, None, None, None),
     ])
+    conn.executemany("INSERT INTO app_errors(fingerprint, app, first_ts, last_ts, count, message, location, "
+                     "traceback) VALUES(?,?,?,?,?,?,?,?)", [
+        ("demo1", "shop", now - 3 * 3600, now - 12 * 60, 27, "KeyError: 'cart_id' (at shop/checkout.py:142 in add_item)",
+         "shop/checkout.py:142 in add_item", "Traceback (most recent call last):\n  ...\nKeyError: 'cart_id'"),
+        ("demo2", "shop", now - 6 * 86400, now - 5 * 3600, 3,
+         "TimeoutError: payment provider did not answer in 10s (at shop/payments.py:88 in verify)",
+         "shop/payments.py:88 in verify", ""),
+    ])
+    for i in range(288):
+        ts = now - (287 - i) * 300
+        conn.execute("INSERT INTO platform_samples(ts, platform, service, ok, requests, status_4xx, status_5xx, "
+                     "errors, detail) VALUES(?,?,?,?,?,?,?,?,?)",
+                     (ts, "render", "marketing-site", 1, 60 + rnd.randint(0, 40), rnd.randint(0, 4),
+                      3 if i == 150 else 0, 1 if i in (150, 151) else 0, "{}"))
     month_start = int(datetime.fromtimestamp(now, timezone.utc).replace(day=1, hour=0, minute=0, second=0).timestamp())
     for d in range(max(1, (now - month_start) // 86400 + 1)):
         ts = month_start + d * 86400 + 7 * 3600

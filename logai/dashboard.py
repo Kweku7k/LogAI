@@ -153,6 +153,33 @@ def attacks(conn, now: float, limit: int = 20) -> dict:
     return out
 
 
+def app_errors(conn, now: float, limit: int = 15) -> list[dict]:
+    """Distinct app errors (logai.handler) seen in the last 24 hours, newest first."""
+    if conn is None:
+        return []
+    try:
+        return [dict(r) for r in conn.execute(
+            "SELECT app, first_ts, last_ts, count, message, location FROM app_errors WHERE last_ts>=? "
+            "ORDER BY last_ts DESC LIMIT ?", (int(now) - 86400, limit))]
+    except sqlite3.OperationalError:
+        return []
+
+
+def platforms(conn, now: float) -> dict:
+    """Hosted services over the last 24 hours, from the sampler's platform_samples."""
+    out: dict = {}
+    if conn is None:
+        return out
+    try:
+        for r in conn.execute("SELECT platform, service, MAX(ts) AS last, SUM(ok) AS ok, COUNT(*) AS n, "
+                              "SUM(requests) AS requests, SUM(status_5xx) AS s5, SUM(errors) AS errors "
+                              "FROM platform_samples WHERE ts>=? GROUP BY platform, service", (int(now) - 86400,)):
+            out[r["service"]] = dict(r)
+    except sqlite3.OperationalError:
+        pass
+    return out
+
+
 def recent_actions(conn, limit: int = 10) -> list[dict]:
     from . import actions
     return actions.recent(conn, limit) if conn is not None else []
@@ -164,7 +191,8 @@ def collect(cfg, now: float | None = None) -> dict:
     data = {"now": now, "cfg": cfg, "samples": [], "last": None, "active_alerts": [], "alert_log": [],
             "spend": spend(conn, now), "reports": report_list(cfg), "logins": {"recent": [], "failed_24h": 0,
                                                                                 "failed_ips": {}, "ssh_24h": 0},
-            "attacks": attacks(None, now), "actions": []}
+            "attacks": attacks(None, now), "actions": [],
+            "app_errors": [], "platforms": {}}
     data["report_name"], data["report"] = latest_report(cfg)
     if conn is not None:
         try:
@@ -177,6 +205,8 @@ def collect(cfg, now: float | None = None) -> dict:
             data["logins"] = logins(conn, now)
             data["attacks"] = attacks(conn, now)
             data["actions"] = recent_actions(conn)
+            data["app_errors"] = app_errors(conn, now)
+            data["platforms"] = platforms(conn, now)
         finally:
             conn.close()
     return data
@@ -358,6 +388,31 @@ def render(data: dict) -> str:
         rows = rows or '<tr><td colspan="5" class="muted">No actions proposed yet.</td></tr>'
         actions_html = (f'<section><h2>Actions</h2><p class="muted small">Proposed in Telegram; run only after an '
                         f'approver taps Approve.</p><table>{rows}</table></section>')
+    error_rows = ""
+    for e in data["app_errors"]:
+        fresh = ' · <span class="pill warn">new</span>' if now - e["first_ts"] < 86400 else ""
+        error_rows += (f'<tr><td>{_when(e["last_ts"], now)}</td><td><b>{esc(e["app"])}</b></td>'
+                       f'<td>{esc(e["message"] or "")}</td><td class="mono">{esc(e["location"] or "")}</td>'
+                       f'<td>{e["count"]}×{fresh}</td></tr>')
+    json_apps = [n for n, a in (cfg.get("apps") or {}).items() if a.get("format") == "json"]
+    error_rows = error_rows or (f'<tr><td colspan="5" class="muted">No errors from {esc(", ".join(json_apps))} '
+                                'in the last 24 hours.</td></tr>')
+    errors_html = (f'<section><h2>App errors</h2><p class="muted small">Errors your apps logged through '
+                   f'logai.handler, with where they happened. The first of each kind is alerted.</p>'
+                   f'<table>{error_rows}</table></section>') if json_apps or data["app_errors"] else ""
+
+    platform_html = ""
+    if data["platforms"]:
+        rows = ""
+        for name, p in sorted(data["platforms"].items()):
+            failed = p["n"] - (p["ok"] or 0)
+            state = (f'<span class="pill crit">API failed {failed}×</span>' if failed
+                     else '<span class="pill ok">reading</span>')
+            rows += (f'<tr><td><b>{esc(name)}</b> <span class="muted small">{esc(p["platform"])}</span></td>'
+                     f'<td>{state}</td><td>{p["requests"] or 0:,} requests</td><td>{p["s5"] or 0:,} 5xx</td>'
+                     f'<td>{p["errors"] or 0:,} errors</td><td class="muted small">{_when(p["last"], now)}</td></tr>')
+        platform_html = (f'<section><h2>Hosted services</h2><p class="muted small">Logs read through the platform '
+                         f'API every 5 minutes; last 24 hours.</p><table>{rows}</table></section>')
 
     s = data["samples"]
     return f"""<!doctype html>
@@ -383,6 +438,8 @@ def render(data: dict) -> str:
 <p class="muted small">{at["ips_24h"]} IP(s) crossed an attack-watch threshold in the last 24 hours{(". Requests: " + attack_kinds) if attack_kinds else ""}. Alerts for: {esc(alert_kinds)}.</p>
 <table>{attack_rows}</table></section>
 {actions_html}
+{errors_html}
+{platform_html}
 <section><h2>Last 24 hours</h2><div class="charts">
 <div><h3>CPU</h3>{spark(s, "cpu_pct", 100, "%")}</div>
 <div><h3>Memory used</h3>{spark(s, "mem_pct", 100, "%")}</div>
@@ -454,6 +511,8 @@ def summary_json(data: dict) -> dict:
         "logins": data["logins"],
         "attacks": data["attacks"],
         "actions": data["actions"],
+        "app_errors": data["app_errors"],
+        "platforms": data["platforms"],
     }
 
 

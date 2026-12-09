@@ -12,7 +12,7 @@ DEFAULT_ENV = "/etc/logai/.env"
 HERE = Path(__file__).resolve().parent
 
 SECRET_KEYS = ("OPENROUTER_API_KEY", "RESEND_API_KEY", "HEALTHCHECK_URL", "LOGAI_MCP_TOKEN",
-               "TELEGRAM_BOT_TOKEN")
+               "TELEGRAM_BOT_TOKEN", "RENDER_API_KEY")
 
 
 def _deep_merge(base: dict, over: dict) -> dict:

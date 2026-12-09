@@ -126,6 +126,19 @@ def iso_parser(tz) -> TsParser:
     return parse
 
 
+_JSON_TS = re.compile(r'^\{\s*"ts"\s*:\s*"([^"]+)"')
+
+
+def json_parser(tz) -> TsParser:
+    """JSON lines that start with {"ts": "<ISO time>", ... (logai.handler writes them that way)."""
+    iso = iso_parser(tz)
+
+    def parse(line: str) -> Optional[datetime]:
+        m = _JSON_TS.match(line)
+        return iso(m.group(1)) if m else None
+    return parse
+
+
 def syslog_parser(tz, year: int) -> TsParser:
     """Both RFC3339 (Ubuntu 24.04 rsyslog) and legacy 'Nov 23 07:00:01'."""
     iso = iso_parser(tz)
