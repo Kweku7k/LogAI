@@ -310,7 +310,7 @@ def errors_table(errs: list[dict], user: dict, now: int, show_source: bool = Tru
         src = f'<td><a href="/app/sources/{e["source_id"]}">{esc(e["source"])}</a></td>' if show_source else ""
         where = f'<span class="where mono">{esc(e["location"])}</span>' if e["location"] else ""
         rows += (f'<tr id="e{e["id"]}"><td class="when">{when(e["last_ts"], now)}</td>{src}'
-                 f'<td>{esc(msg)}{where}{tb}{explained}</td><td class="num">{e["count"]:,}×{fresh}</td></tr>')
+                 f'<td class="main">{esc(msg)}{where}{tb}{explained}</td><td class="num">{e["count"]:,}×{fresh}</td></tr>')
     return f"<table>{rows}</table>"
 
 
@@ -327,7 +327,7 @@ async def overview(request: Request, user: dict):
         stats_all += st
         t = totals(st)
         tone, label = source_state(s)
-        rows += (f'<tr><td><a href="/app/sources/{s["id"]}"><b>{esc(s["name"])}</b></a> '
+        rows += (f'<tr><td class="name"><a href="/app/sources/{s["id"]}"><b>{esc(s["name"])}</b></a> '
                  f'<span class="muted small">{esc(sources.KINDS.get(s["kind"], s["kind"]))}</span></td>'
                  f'<td><span class="pill {tone}">{label}</span></td><td class="num">{t["requests"]:,} requests</td>'
                  f'<td class="num">{t["s5xx"]:,} 5xx</td><td class="num">{t["errors"]:,} errors</td>'
@@ -356,7 +356,7 @@ async def overview(request: Request, user: dict):
                                                     f" of {pipeline.AI_DAILY_CAP}" if user.get("ai_key") else "no key")]
     facts_html = "".join(f'<div><dt>{esc(a)}</dt><dd><span class="v">{esc(b)}</span></dd></div>' for a, b in facts)
     alerts = "".join(f'<tr><td class="when">{when(a["ts"], now)}</td><td><span class="pill {"crit" if a["kind"] != "spike" else "warn"}">'
-                     f'{esc(a["kind"])}</span></td><td>{esc(a["message"])}</td><td class="muted small">'
+                     f'{esc(a["kind"])}</span></td><td class="main">{esc(a["message"])}</td><td class="muted small">'
                      f'{"sent" if a["sent"] else "not sent: set up Telegram in Settings"}</td></tr>'
                      for a in store.alerts(user["id"], 15)) or '<tr><td class="muted">No alerts yet.</td></tr>'
     body = f"""{flash(request)}<section class="verdict {tone}"><p class="state">{state}</p><h1>{head}</h1><p class="sub">{sub}</p>
@@ -639,14 +639,14 @@ Log text is scrubbed of tokens and passwords before it is sent.</p>
 <label>Provider<select name="provider"><option value="">Off</option>{prov_opts}</select></label>
 <label>Model (optional)<input name="model" value="{esc(user.get('ai_model') or '')}" maxlength="100" placeholder="the provider's default"></label>
 <label>API key<input type="password" name="key" maxlength="300" autocomplete="off" placeholder="{esc(ai_hint or 'paste a key')}">
-<small>{esc(ai_hint or 'Not set.')} Leave empty to keep the saved key.</small></label>
+<small>{esc(ai_hint[:1].upper() + ai_hint[1:] + '. Leave empty to keep it.' if ai_hint else 'Not set.')}</small></label>
 <label style="flex-direction:row;font-weight:400;gap:8px"><input type="checkbox" name="remove" value="1"> Remove the saved key</label>
 <div class="row"><button class="hot" type="submit">Save AI settings</button></div></form></section>
 <section class="sheet"><h2>Telegram alerts</h2><p class="note">Alerts come from your own bot. Create one with
 <a href="https://t.me/BotFather">@BotFather</a>, send it /start, then get your chat id from <a href="https://t.me/userinfobot">@userinfobot</a>.</p>
 <form class="stack" method="post">{csrf}<input type="hidden" name="what" value="telegram">
 <label>Bot token<input type="password" name="token" maxlength="100" autocomplete="off" placeholder="{esc(tg_hint or '123456:ABC…')}">
-<small>{esc(tg_hint or 'Not set.')} Leave empty to keep the saved token.</small></label>
+<small>{esc(tg_hint[:1].upper() + tg_hint[1:] + '. Leave empty to keep it.' if tg_hint else 'Not set.')}</small></label>
 <label>Chat id<input name="chat" value="{esc(user.get('tg_chat') or '')}" maxlength="40" placeholder="123456789"></label>
 <label style="flex-direction:row;font-weight:400;gap:8px"><input type="checkbox" name="remove" value="1"> Remove the saved token</label>
 <div class="row"><button class="hot" type="submit">Save Telegram settings</button></div></form>
