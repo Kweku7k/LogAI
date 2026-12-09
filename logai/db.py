@@ -43,6 +43,14 @@ CREATE TABLE IF NOT EXISTS logins (
     user TEXT, ip TEXT, method TEXT, detail TEXT
 );
 CREATE INDEX IF NOT EXISTS logins_ts ON logins(ts);
+-- IPs that crossed an attack-watch threshold in a 5-minute sample (scanners, injection, tools).
+CREATE TABLE IF NOT EXISTS attacks (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ts INTEGER NOT NULL,
+    ip TEXT NOT NULL, kind TEXT NOT NULL, count INTEGER,
+    sample TEXT, agent TEXT
+);
+CREATE INDEX IF NOT EXISTS attacks_ts ON attacks(ts);
 """
 
 
@@ -110,6 +118,7 @@ def prune(conn: sqlite3.Connection, before_ts: int) -> int:
     cur = conn.execute("DELETE FROM samples WHERE ts<?", (before_ts,))
     conn.execute("DELETE FROM alert_log WHERE ts<?", (before_ts,))
     conn.execute("DELETE FROM logins WHERE ts<?", (before_ts,))
+    conn.execute("DELETE FROM attacks WHERE ts<?", (before_ts,))
     # Spend history is tiny and is what the dashboard's monthly totals need: keep a year.
     conn.execute("DELETE FROM usage WHERE ts<?", (before_ts - 365 * 86400,))
     return cur.rowcount
@@ -123,3 +132,9 @@ def insert_logins(conn: sqlite3.Connection, events: list[dict]) -> None:
 def known_login_ips(conn: sqlite3.Connection, before_ts: int) -> set[str]:
     return {r[0] for r in conn.execute("SELECT DISTINCT ip FROM logins WHERE kind='ssh' AND ts<? AND ip IS NOT NULL",
                                        (before_ts,))}
+
+
+def insert_attacks(conn: sqlite3.Connection, ts: int, events: list[dict]) -> None:
+    conn.executemany("INSERT INTO attacks(ts, ip, kind, count, sample, agent) VALUES(?,?,?,?,?,?)",
+                     [(ts, e["ip"], e["kind"], e["count"], "\n".join(e.get("samples") or []), e.get("agent"))
+                      for e in events])

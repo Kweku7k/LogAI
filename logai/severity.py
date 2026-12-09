@@ -86,6 +86,10 @@ def evaluate(report: dict, cfg) -> tuple[str, list[dict]]:
     if peak_5xx >= t("nginx_5xx_per_sample", 25):
         add("warning", "nginx", f"5xx spike: {peak_5xx} in a single 5-minute window")
 
+    for x in (report.get("attacks") or {}).get("exposed") or []:
+        add("warning", "security", f"{x['request']} was answered {x['status']} ({x['bytes']} bytes): "
+                                    "check this file isn't publicly readable")
+
     for c in report.get("ssl") or []:
         if "error" in c:
             add("warning", "ssl", f"Could not check {c['target']} cert for {c['domain']}: {c['error']}")
