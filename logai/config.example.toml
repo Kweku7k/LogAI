@@ -19,7 +19,9 @@ keep_reports = 14     # report folders kept on disk
 names = ["nginx", "ssh"]
 # names = ["nginx", "ssh", "redis-server", "postgresql", "myapp", "celery-worker"]
 
-# App log files (uwsgi `logto` and Celery --logfile). format: "uwsgi" or "celery".
+# App log files (uwsgi `logto` and Celery --logfile). format: "uwsgi" or "celery", or "json" for a
+# file written by logai.handler (Python apps: errors with the file and line they came from; the
+# first time each distinct error appears you get an alert, unless alert_new_errors = false).
 # Add one table per app, e.g.:
 #
 # [apps.myapp]
@@ -29,6 +31,11 @@ names = ["nginx", "ssh"]
 # [apps.celery-worker]
 # path = "/var/log/celery/worker.log"
 # format = "celery"
+#
+# [apps.shop]
+# path = "/var/log/shop/logai.jsonl"
+# format = "json"
+# alert_new_errors = true
 [apps]
 
 [journal]
@@ -70,6 +77,56 @@ send_recovery = true
 # Email when someone logs in over SSH: "new_ip" (an IP not seen in the last 30 days),
 # "all", or "off".
 ssh_login = "new_ip"
+
+[attacks]
+# Attack watch on the nginx access log: vulnerability scanners (/.env, /wp-login.php ...), injection
+# attempts, attack tools (sqlmap, nikto ...), 404 crawlers and floods, counted per IP every 5 min.
+enabled = true
+# Which kinds send an alert: "tool", "inject", "probe", "notfound", "throttled". Every public
+# server is scanned all day, so probes and crawlers only go to the dashboard and daily report.
+alert_kinds = ["tool", "inject"]
+# Never counted: your office, uptime checkers, your own scanner. IPs or CIDR ranges.
+trusted_ips = []
+
+[attacks.thresholds]
+# Requests from one IP in one 5-minute sample before it's flagged.
+tool = 2
+inject = 3
+probe = 4
+notfound = 40
+throttled = 30
+
+[telegram]
+# Used when TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID are set in the .env. Alerts go to every
+# configured channel (email, Telegram); an alert counts as sent if any channel delivered it.
+enabled = true
+daily_report = true                    # also post a short version of the daily report
+mask_ips = false                       # mask IPs as a.b.c.x in Telegram messages
+
+[actions]
+# Approval-gated actions: logAi proposes a fix in Telegram (block an attacking IP, restart a failed
+# service) and runs it only after an approver taps Approve. Needs Telegram (TELEGRAM_BOT_TOKEN,
+# TELEGRAM_CHAT_ID) and the installer's logai-bot / logai-act units. Off by default.
+enabled = false
+# Telegram user ids allowed to approve (numbers; get yours from @userinfobot). Required.
+approvers = []
+block_kinds = ["tool", "inject", "probe"]   # attack-watch hits that propose blocking the IP
+block_hours = 24                       # blocks expire by themselves (nftables set timeout)
+restart_failed_services = true         # propose a restart when a watched service is down
+expire_minutes = 60                    # proposals nobody answered are dropped
+# Never proposed or run as a block, on top of [attacks] trusted_ips. IPs or CIDR ranges.
+never_block = []
+
+[render]
+# Apps on Render (no server to read logs on): logAi pulls their logs through Render's API every
+# 5 minutes. Needs RENDER_API_KEY in the .env. Check with: python -m logai.platforms.render --check
+# owner_id = "tea-..."                  # only if the key sees more than one workspace
+alert_new_errors = true                # alert the first time each distinct error appears
+status_5xx_per_sample = 25             # alert when one 5-minute window has this many 5xx
+
+[render.services]
+# name = "srv-..." (the service id from the Render dashboard)
+# api = "srv-abc123"
 
 [ai]
 enabled = true

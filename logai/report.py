@@ -90,6 +90,22 @@ def build(r: dict) -> str:
                 L += [f"**{g['count']}×** `{_esc(g['sample'][:200])}` (last {g['last_seen'][11:19]})", ""]
                 L += _code(g.get("traceback_tail", "")[-800:])
 
+    pf = r.get("platforms") or {}
+    if pf:
+        L += ["## Hosted services", ""]
+        L += _table(["Service", "Platform", "Requests", "4xx", "5xx", "Errors", "API failures"], [
+            [n, v.get("platform"), v.get("requests", "-"), v.get("status_4xx", "-"), v.get("status_5xx", "-"),
+             "no data" if v.get("missing") else v.get("errors", 0), v.get("failed_samples", 0)]
+            for n, v in pf.items()])
+        for n, v in pf.items():
+            if v.get("top_5xx"):
+                L += [f"### {n}: 5xx by path", ""] + _table(["Count", "Request"],
+                                                            [[x["count"], x["key"]] for x in v["top_5xx"]])
+            if v.get("error_groups"):
+                L += [f"### {n}: errors", ""] + _table(["Count", "Error", "Where", "New"], [
+                    [g["count"], g["message"][:300], g["location"] or "-", "yes" if g["new"] else ""]
+                    for g in v["error_groups"]])
+
     jr = r.get("journal") or {}
     if jr:
         L += ["## journald units (warning and above)", ""]
@@ -120,6 +136,20 @@ def build(r: dict) -> str:
     if e:
         L += ["### nginx error.log", "", f"Levels: {e.get('levels')}", ""]
         L += _table(["Count", "Message"], [[g["count"], g["sample"][:300]] for g in e.get("groups") or []])
+
+    at = r.get("attacks") or {}
+    if at.get("by_kind") or at.get("exposed"):
+        L += ["## Attacks (nginx)", ""]
+        L += _table(["Kind", "Requests", "IPs"],
+                    [[v["label"], v["requests"], v["ips"]] for v in (at.get("by_kind") or {}).values()])
+        if at.get("exposed"):
+            L += ["### Sensitive files answered with 2xx", ""]
+            L += _table(["Time", "Request", "Status", "Bytes", "IP"],
+                        [[x["ts"][11:19], x["request"], x["status"], x["bytes"], x["ip"]] for x in at["exposed"]])
+        if at.get("top_offenders"):
+            L += ["### Top offenders", ""]
+            L += _table(["Requests", "IP", "Kind", "Example", "User-Agent"],
+                        [[x["count"], x["ip"], x["label"], x["sample"], x["agent"][:80]] for x in at["top_offenders"]])
 
     au = r.get("auth") or {}
     f2 = r.get("fail2ban") or {}
