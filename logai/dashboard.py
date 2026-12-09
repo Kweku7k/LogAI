@@ -129,12 +129,25 @@ def logins(conn, now: float, limit: int = 30) -> dict:
     return out
 
 
+def app_errors(conn, now: float, limit: int = 15) -> list[dict]:
+    """Distinct app errors (logai.handler) seen in the last 24 hours, newest first."""
+    if conn is None:
+        return []
+    try:
+        return [dict(r) for r in conn.execute(
+            "SELECT app, first_ts, last_ts, count, message, location FROM app_errors WHERE last_ts>=? "
+            "ORDER BY last_ts DESC LIMIT ?", (int(now) - 86400, limit))]
+    except sqlite3.OperationalError:
+        return []
+
+
 def collect(cfg, now: float | None = None) -> dict:
     now = now or time.time()
     conn = _ro(cfg.get("db_path"))
     data = {"now": now, "cfg": cfg, "samples": [], "last": None, "active_alerts": [], "alert_log": [],
             "spend": spend(conn, now), "reports": report_list(cfg), "logins": {"recent": [], "failed_24h": 0,
-                                                                                "failed_ips": {}, "ssh_24h": 0}}
+                                                                                "failed_ips": {}, "ssh_24h": 0},
+            "app_errors": []}
     data["report_name"], data["report"] = latest_report(cfg)
     if conn is not None:
         try:
@@ -145,6 +158,7 @@ def collect(cfg, now: float | None = None) -> dict:
             data["alert_log"] = [dict(r) for r in conn.execute(
                 "SELECT * FROM alert_log ORDER BY ts DESC LIMIT 25")]
             data["logins"] = logins(conn, now)
+            data["app_errors"] = app_errors(conn, now)
         finally:
             conn.close()
     return data
@@ -292,6 +306,19 @@ def render(data: dict) -> str:
     login_note = {"new_ip": "You get an email when someone logs in from an IP not seen in the last 30 days.",
                   "all": "You get an email for every SSH login.", "off": "Login emails are off."}.get(login_alert, "")
 
+    error_rows = ""
+    for e in data["app_errors"]:
+        fresh = ' · <span class="pill warn">new</span>' if now - e["first_ts"] < 86400 else ""
+        error_rows += (f'<tr><td>{_when(e["last_ts"], now)}</td><td><b>{esc(e["app"])}</b></td>'
+                       f'<td>{esc(e["message"] or "")}</td><td class="mono">{esc(e["location"] or "")}</td>'
+                       f'<td>{e["count"]}×{fresh}</td></tr>')
+    json_apps = [n for n, a in (cfg.get("apps") or {}).items() if a.get("format") == "json"]
+    error_rows = error_rows or (f'<tr><td colspan="5" class="muted">No errors from {esc(", ".join(json_apps))} '
+                                'in the last 24 hours.</td></tr>')
+    errors_html = (f'<section><h2>App errors</h2><p class="muted small">Errors your apps logged through '
+                   f'logai.handler, with where they happened. The first of each kind is alerted.</p>'
+                   f'<table>{error_rows}</table></section>') if json_apps or data["app_errors"] else ""
+
     s = data["samples"]
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
@@ -312,6 +339,7 @@ def render(data: dict) -> str:
 <section><h2>Recent logins</h2>
 <p class="muted small">{lg["ssh_24h"]} SSH login(s) and {lg["failed_24h"]:,} failed attempt(s) in the last 24 hours{(": top sources " + failed_ips) if failed_ips else ""}. {esc(login_note)}</p>
 <table>{login_rows}</table></section>
+{errors_html}
 <section><h2>Last 24 hours</h2><div class="charts">
 <div><h3>CPU</h3>{spark(s, "cpu_pct", 100, "%")}</div>
 <div><h3>Memory used</h3>{spark(s, "mem_pct", 100, "%")}</div>
@@ -380,6 +408,7 @@ def summary_json(data: dict) -> dict:
         "active_alerts": [{"key": a["key"], "detail": a["detail"], "since": a["first_ts"]} for a in data["active_alerts"]],
         "spend": {k: v for k, v in data["spend"].items() if k != "daily"},
         "logins": data["logins"],
+        "app_errors": data["app_errors"],
     }
 
 

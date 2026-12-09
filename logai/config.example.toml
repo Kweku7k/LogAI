@@ -19,7 +19,9 @@ keep_reports = 14     # report folders kept on disk
 names = ["nginx", "ssh"]
 # names = ["nginx", "ssh", "redis-server", "postgresql", "myapp", "celery-worker"]
 
-# App log files (uwsgi `logto` and Celery --logfile). format: "uwsgi" or "celery".
+# App log files (uwsgi `logto` and Celery --logfile). format: "uwsgi" or "celery", or "json" for a
+# file written by logai.handler (Python apps: errors with the file and line they came from; the
+# first time each distinct error appears you get an alert, unless alert_new_errors = false).
 # Add one table per app, e.g.:
 #
 # [apps.myapp]
@@ -29,6 +31,11 @@ names = ["nginx", "ssh"]
 # [apps.celery-worker]
 # path = "/var/log/celery/worker.log"
 # format = "celery"
+#
+# [apps.shop]
+# path = "/var/log/shop/logai.jsonl"
+# format = "json"
+# alert_new_errors = true
 [apps]
 
 [journal]
