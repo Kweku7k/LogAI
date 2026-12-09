@@ -21,6 +21,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from . import config, db
+from .collectors.attacks import RULES as ATTACK_RULES
 from .render import md_to_html
 
 REPORT_DIR = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{4}$")
@@ -129,12 +130,30 @@ def logins(conn, now: float, limit: int = 30) -> dict:
     return out
 
 
+def attacks(conn, now: float, limit: int = 20) -> dict:
+    """IPs the attack watch flagged in the last 24 hours (empty on a database from before it existed)."""
+    out = {"recent": [], "by_kind": {}, "ips_24h": 0}
+    if conn is None:
+        return out
+    since = int(now) - 86400
+    try:
+        out["recent"] = [dict(r) for r in conn.execute(
+            "SELECT * FROM attacks WHERE ts>=? ORDER BY ts DESC, id DESC LIMIT ?", (since, limit))]
+        out["by_kind"] = {k: n for k, n in conn.execute(
+            "SELECT kind, SUM(count) FROM attacks WHERE ts>=? GROUP BY kind", (since,))}
+        out["ips_24h"] = conn.execute("SELECT COUNT(DISTINCT ip) FROM attacks WHERE ts>=?", (since,)).fetchone()[0]
+    except sqlite3.OperationalError:
+        pass
+    return out
+
+
 def collect(cfg, now: float | None = None) -> dict:
     now = now or time.time()
     conn = _ro(cfg.get("db_path"))
     data = {"now": now, "cfg": cfg, "samples": [], "last": None, "active_alerts": [], "alert_log": [],
             "spend": spend(conn, now), "reports": report_list(cfg), "logins": {"recent": [], "failed_24h": 0,
-                                                                                "failed_ips": {}, "ssh_24h": 0}}
+                                                                                "failed_ips": {}, "ssh_24h": 0},
+            "attacks": attacks(None, now)}
     data["report_name"], data["report"] = latest_report(cfg)
     if conn is not None:
         try:
@@ -145,6 +164,7 @@ def collect(cfg, now: float | None = None) -> dict:
             data["alert_log"] = [dict(r) for r in conn.execute(
                 "SELECT * FROM alert_log ORDER BY ts DESC LIMIT 25")]
             data["logins"] = logins(conn, now)
+            data["attacks"] = attacks(conn, now)
         finally:
             conn.close()
     return data
@@ -292,6 +312,21 @@ def render(data: dict) -> str:
     login_note = {"new_ip": "You get an email when someone logs in from an IP not seen in the last 30 days.",
                   "all": "You get an email for every SSH login.", "off": "Login emails are off."}.get(login_alert, "")
 
+    at = data["attacks"]
+    attack_rows = ""
+    for e in at["recent"]:
+        label = ATTACK_RULES.get(e["kind"], (e["kind"],))[0]
+        tone = "crit" if e["kind"] in ("tool", "inject") else "warn"
+        example = (e["sample"] or "").split("\n", 1)[0]
+        attack_rows += (f'<tr><td>{_when(e["ts"], now)}</td><td><span class="pill {tone}">{esc(label)}</span></td>'
+                        f'<td class="mono">{esc(e["ip"])}</td><td>{e["count"]}×</td>'
+                        f'<td class="mono">{esc(example)}</td></tr>')
+    attack_rows = attack_rows or ('<tr><td colspan="5" class="muted">No scanners, injection attempts or attack tools '
+                                  'in the last 24 hours.</td></tr>')
+    attack_kinds = "; ".join(f"{esc(label)}: {at['by_kind'][k]:,}" for k, (label, _) in ATTACK_RULES.items()
+                             if at["by_kind"].get(k))
+    alert_kinds = ", ".join(cfg.get("attacks.alert_kinds", ["tool", "inject"]) or []) or "none"
+
     s = data["samples"]
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
@@ -312,6 +347,9 @@ def render(data: dict) -> str:
 <section><h2>Recent logins</h2>
 <p class="muted small">{lg["ssh_24h"]} SSH login(s) and {lg["failed_24h"]:,} failed attempt(s) in the last 24 hours{(": top sources " + failed_ips) if failed_ips else ""}. {esc(login_note)}</p>
 <table>{login_rows}</table></section>
+<section><h2>Attacks</h2>
+<p class="muted small">{at["ips_24h"]} IP(s) crossed an attack-watch threshold in the last 24 hours{(". Requests: " + attack_kinds) if attack_kinds else ""}. Alerts for: {esc(alert_kinds)}.</p>
+<table>{attack_rows}</table></section>
 <section><h2>Last 24 hours</h2><div class="charts">
 <div><h3>CPU</h3>{spark(s, "cpu_pct", 100, "%")}</div>
 <div><h3>Memory used</h3>{spark(s, "mem_pct", 100, "%")}</div>
@@ -380,6 +418,7 @@ def summary_json(data: dict) -> dict:
         "active_alerts": [{"key": a["key"], "detail": a["detail"], "since": a["first_ts"]} for a in data["active_alerts"]],
         "spend": {k: v for k, v in data["spend"].items() if k != "daily"},
         "logins": data["logins"],
+        "attacks": data["attacks"],
     }
 
 

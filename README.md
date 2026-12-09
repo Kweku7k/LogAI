@@ -21,6 +21,9 @@ No agent fleet, no SaaS, no database server: a Python package, two systemd timer
   5xx count. Emails an `[ALERT]` the moment a critical condition starts (a service down or
   restarted, disk ≥ 90%, RAM nearly gone, a 5xx spike), repeats at most hourly while it lasts,
   and sends `[RESOLVED]` when it clears.
+- **Attack watch**: every 5 minutes, reads new nginx access log lines for vulnerability scanners
+  (`/.env`, `/wp-login.php`, `/phpmyadmin`…), injection attempts, attack tools (sqlmap, nikto,
+  nuclei…), 404 crawlers and floods, and flags the IPs behind them.
 - **Every morning**: reads the last 24 hours of samples and logs (uwsgi and Celery app logs,
   journald units, nginx, SSH/sudo, fail2ban, TLS expiry), sets the status from fixed thresholds
   (`[OK]` / `[WARN]` / `[CRIT]`), asks an AI model for a short summary of the **redacted**
@@ -79,6 +82,29 @@ key for the AI summary. Tested on Ubuntu 24.04.
    server has none. Re-running it upgrades in place.
 4. **Check it**: `sudo systemctl start logai-report.service` sends a report right away.
 
+## Attack watch
+
+Every public server is probed all day. logAi sorts each request in the nginx access log into one
+kind and counts them per IP every 5 minutes:
+
+| Kind | What it means | Flagged at (per 5 min) |
+|---|---|---|
+| `tool` | the User-Agent is an attack tool (sqlmap, nikto, nuclei, zgrab…) | 2 |
+| `inject` | SQL injection, script or path traversal in the address | 3 |
+| `probe` | a refused request for a file your app doesn't have (`/.env`, `/wp-login.php`, `/.git/config`…) | 4 |
+| `notfound` | a burst of 404s: crawling for hidden pages | 40 |
+| `throttled` | a burst of 429s: a flood your rate limits are holding | 30 |
+
+Flagged IPs show on the dashboard, in `list_attacks` over MCP, and in the daily report's
+"Attacks" section with the worst offenders. `tool` and `inject` also send an alert (change it with
+`[attacks] alert_kinds`); scanners and crawlers don't, or you'd be alerted all day.
+
+The daily report also warns when a sensitive file (`/.env`, `/.git/config`, `*.sql` dumps…)
+was answered with a 2xx. If your app returns its home page for every unknown path, those
+responses are ignored (same size as `/`). Your own addresses (private ranges, `[attacks]
+trusted_ips`) are never counted. Neither are Cloudflare edge IPs: without `real_ip_header`
+nginx can't see who the visitor really is.
+
 ## The dashboard
 
 It listens on `127.0.0.1:8787` only and has no login, so reach it through SSH:
@@ -98,8 +124,8 @@ spend as progress bars.
 
 ## MCP: check alarms from an AI assistant
 
-`python -m logai.mcp_server` exposes six read-only tools: `get_status`, `list_alerts`,
-`recent_logins`, `get_latest_report`, `get_metrics` and `get_spend`. What they return is
+`python -m logai.mcp_server` exposes seven read-only tools: `get_status`, `list_alerts`,
+`recent_logins`, `list_attacks`, `get_latest_report`, `get_metrics` and `get_spend`. What they return is
 redacted like the email, with IPs masked (`[mcp] mask_ips`).
 
 **Over SSH (nothing to open up).** Any client that can run a command, as a user with sudo
@@ -163,6 +189,7 @@ option:
 | `[journal] units` | units that log to journald instead of a file |
 | `[ssl] domains` | certificates to check (public and, optionally, the origin on 127.0.0.1) |
 | `[thresholds]` | when to warn and when to alert |
+| `[attacks]` | attack watch on/off, which kinds alert, thresholds, trusted IPs |
 | `[ai]` | model, limits, `enabled = false` to turn the summary off |
 | `[redaction]` | IP masking and extra patterns |
 | `[dashboard]` | port, budget and quotas |

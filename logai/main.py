@@ -15,7 +15,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from . import config, db, mailer, redact, render, report, severity, summarize
-from .collectors import apps, auth, fail2ban, journal, nginx, services, ssl, system
+from .collectors import apps, attacks, auth, fail2ban, journal, nginx, services, ssl, system
 from .context import Context, utcnow
 
 
@@ -27,6 +27,7 @@ def collect_all(ctx: Context, samples: list[dict]) -> dict:
         ("apps", lambda: apps.collect(ctx)),
         ("journal", lambda: journal.collect(ctx)),
         ("nginx", lambda: nginx.collect(ctx)),
+        ("attacks", lambda: attacks.collect(ctx)),
         ("auth", lambda: auth.collect(ctx)),
         ("fail2ban", lambda: fail2ban.collect(ctx)),
         ("ssl", lambda: ssl.collect(ctx)),
